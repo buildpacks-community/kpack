@@ -282,9 +282,9 @@ jobs:
         # the registry can be accessed from inside the kind cluster via it's name.
         # however, due to a quirk with ggcr, it will force https connections UNLESS
         # it fits certain patterns (https://github.com/google/go-containerregistry/blob/b8d1c0a1df12a3b3dd3e7f98330780fdc015ce40/pkg/name/registry.go#L75)
-        # so in order to avoid setting tls for the registry, we can name it something.local
+        # so in order to avoid setting tls for the registry, we can name it something.localhost
         # to trick ggcr into using the http scheme
-        name="registry.local"
+        name="registry.localhost"
 
         echo "Starting registry"
         if [ "$(docker inspect -f '{{.State.Running}}' "${reg_name}" 2>/dev/null || true)" != 'true' ]; then
@@ -303,18 +303,18 @@ jobs:
         echo "REGISTRY_USER=$user" >> $GITHUB_ENV
         echo "REGISTRY_PASS=$pass" >> $GITHUB_ENV
 
-        # alias registry.local to localhost
+        # alias registry.localhost to localhost
         # ip=$(docker container inspect $name --format '{{ .NetworkSettings.Networks.kind.IPAddress }}')
         ip=127.0.0.1
-        echo "$ip registry.local" | sudo tee -a /etc/hosts
+        echo "$ip registry.localhost" | sudo tee -a /etc/hosts
 
         cat <<EOF > kind.yaml
         kind: Cluster
         apiVersion: kind.x-k8s.io/v1alpha4
         containerdConfigPatches:
         - |-
-          [plugins."io.containerd.grpc.v1.cri".registry.mirrors."registry.local:5000"]
-            endpoint = ["http://registry.local:5000"]
+          [plugins."io.containerd.grpc.v1.cri".registry.mirrors."registry.localhost:5000"]
+            endpoint = ["http://registry.localhost:5000"]
         EOF
 
     - name: Create Kind Cluster
@@ -333,7 +333,7 @@ jobs:
     - name: Run tests
       run: |
         # make the registry container accessible by name from inside the cluster
-        docker network connect kind registry.local
+        docker network connect kind registry.localhost
 
         cat <<EOF > overlay.yaml
         #@ load("@ytt:overlay", "overlay")
