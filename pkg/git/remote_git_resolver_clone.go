@@ -6,11 +6,16 @@ import (
 	"regexp"
 	"strings"
 
+	v5transport "github.com/go-git/go-git/v5/plumbing/transport"
+	v5http "github.com/go-git/go-git/v5/plumbing/transport/http"
+	v5ssh "github.com/go-git/go-git/v5/plumbing/transport/ssh"
 	gogit "github.com/go-git/go-git/v6"
 	gogitconfig "github.com/go-git/go-git/v6/config"
 	"github.com/go-git/go-git/v6/plumbing"
+	"github.com/go-git/go-git/v6/plumbing/client"
 	"github.com/go-git/go-git/v6/plumbing/protocol/packp"
-	"github.com/go-git/go-git/v6/plumbing/transport"
+	v6http "github.com/go-git/go-git/v6/plumbing/transport/http"
+	v6ssh "github.com/go-git/go-git/v6/plumbing/transport/ssh"
 	"github.com/go-git/go-git/v6/storage/memory"
 
 	corev1alpha1 "github.com/pivotal/kpack/pkg/apis/core/v1alpha1"
@@ -20,7 +25,7 @@ const commitSHARegex = `^[a-f0-9]{40}$`
 
 var commitSHAValidator = regexp.MustCompile(commitSHARegex)
 
-func (r *remoteGitResolver) ResolveByCloning(auth transport.AuthMethod, sourceConfig corev1alpha1.SourceConfig) (corev1alpha1.ResolvedSourceConfig, error) {
+func (r *remoteGitResolver) ResolveByCloning(auth v5transport.AuthMethod, sourceConfig corev1alpha1.SourceConfig) (corev1alpha1.ResolvedSourceConfig, error) {
 	emptyResult := corev1alpha1.ResolvedSourceConfig{
 		Git: &corev1alpha1.ResolvedGitSource{
 			URL:                  sourceConfig.Git.URL,
@@ -30,6 +35,12 @@ func (r *remoteGitResolver) ResolveByCloning(auth transport.AuthMethod, sourceCo
 			InitializeSubmodules: sourceConfig.Git.InitializeSubmodules,
 		},
 	}
+
+	clientOpts, err := toV6ClientOptions(auth)
+	if err != nil {
+		return emptyResult, err
+	}
+
 	// git init --bare
 	repository, err := gogit.Init(memory.NewStorage())
 	if err != nil {
@@ -46,7 +57,7 @@ func (r *remoteGitResolver) ResolveByCloning(auth transport.AuthMethod, sourceCo
 
 	input := fetchResolverInput{
 		repository: repository,
-		auth:       auth,
+		clientOpts: clientOpts,
 		revision:   sourceConfig.Git.Revision,
 	}
 	var output *fetchResolverOutput
@@ -113,9 +124,35 @@ func hashOfSubpath(subPath string, hash plumbing.Hash, repository *gogit.Reposit
 
 }
 
+func toV6ClientOptions(auth v5transport.AuthMethod) ([]client.Option, error) {
+	switch a := auth.(type) {
+	case nil:
+		return nil, nil
+	case *v5http.BasicAuth:
+		return []client.Option{
+			client.WithHTTPAuth(&v6http.BasicAuth{
+				Username: a.Username,
+				Password: a.Password,
+			}),
+		}, nil
+	case *v5ssh.PublicKeys:
+		return []client.Option{
+			client.WithSSHAuth(&v6ssh.PublicKeys{
+				User:   a.User,
+				Signer: a.Signer,
+				HostKeyCallbackHelper: v6ssh.HostKeyCallbackHelper{
+					HostKeyCallback: a.HostKeyCallback,
+				},
+			}),
+		}, nil
+	default:
+		return nil, fmt.Errorf("unsupported git auth method: %T", auth)
+	}
+}
+
 type fetchResolverInput struct {
 	repository *gogit.Repository
-	auth       transport.AuthMethod
+	clientOpts []client.Option
 	revision   string
 }
 type fetchResolverOutput struct {
@@ -150,8 +187,8 @@ func resolveBranch(input fetchResolverInput) (*fetchResolverOutput, error) {
 		branch = "refs/heads/" + branch
 	}
 	err := input.repository.Fetch(&gogit.FetchOptions{
-		RemoteName: defaultRemote,
-		Auth:       input.auth,
+		RemoteName:    defaultRemote,
+		ClientOptions: input.clientOpts,
 		RefSpecs: []gogitconfig.RefSpec{
 			gogitconfig.RefSpec(branch + ":" + branch),
 		},
@@ -183,8 +220,8 @@ func resolveTag(input fetchResolverInput) (*fetchResolverOutput, error) {
 	tag := strings.TrimPrefix(input.revision, "refs/tags/")
 	ref := "refs/tags/" + tag
 	err := input.repository.Fetch(&gogit.FetchOptions{
-		RemoteName: defaultRemote,
-		Auth:       input.auth,
+		RemoteName:    defaultRemote,
+		ClientOptions: input.clientOpts,
 		RefSpecs: []gogitconfig.RefSpec{
 			gogitconfig.RefSpec(ref + ":" + ref),
 		},
@@ -210,8 +247,8 @@ func resolveTag(input fetchResolverInput) (*fetchResolverOutput, error) {
 func resolveRevision(input fetchResolverInput) (*fetchResolverOutput, error) {
 	commitHash := input.revision
 	err := input.repository.Fetch(&gogit.FetchOptions{
-		RemoteName: defaultRemote,
-		Auth:       input.auth,
+		RemoteName:    defaultRemote,
+		ClientOptions: input.clientOpts,
 		RefSpecs: []gogitconfig.RefSpec{
 			gogitconfig.RefSpec(commitHash + ":refs/heads/reference"),
 		},
