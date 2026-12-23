@@ -6,26 +6,44 @@ function generate_kbld_config_pack() {
 
   controller_args=("--env" "BP_GO_TARGETS=./cmd/controller")
   controller_args+=($buildArgs)
+  if [ -n "${PACK_CACHE_DIR:-}" ]; then
+    controller_args+=("--cache" "\"type=build;format=bind;source=${PACK_CACHE_DIR}/controller\"")
+  fi
   controller_args="${controller_args[@]}";
 
   webhook_args=("--env" "BP_GO_TARGETS=./cmd/webhook")
   webhook_args+=($buildArgs)
+  if [ -n "${PACK_CACHE_DIR:-}" ]; then
+    webhook_args+=("--cache" "\"type=build;format=bind;source=${PACK_CACHE_DIR}/webhook\"")
+  fi
   webhook_args="${webhook_args[@]}";
 
   build_init_args=("--env" "BP_GO_TARGETS=./cmd/build-init")
   build_init_args+=($buildArgs)
+  if [ -n "${PACK_CACHE_DIR:-}" ]; then
+    build_init_args+=("--cache" "\"type=build;format=bind;source=${PACK_CACHE_DIR}/build-init\"")
+  fi
   build_init_args="${build_init_args[@]}";
 
   build_waiter_args=("--env" "BP_GO_TARGETS=./cmd/build-waiter")
   build_waiter_args+=($buildArgs)
+  if [ -n "${PACK_CACHE_DIR:-}" ]; then
+    build_waiter_args+=("--cache" "\"type=build;format=bind;source=${PACK_CACHE_DIR}/build-waiter\"")
+  fi
   build_waiter_args="${build_waiter_args[@]}";
 
   rebase_args=("--env" "BP_GO_TARGETS=./cmd/rebase")
   rebase_args+=($buildArgs)
+  if [ -n "${PACK_CACHE_DIR:-}" ]; then
+    rebase_args+=("--cache" "\"type=build;format=bind;source=${PACK_CACHE_DIR}/rebase\"")
+  fi
   rebase_args="${rebase_args[@]}";
 
   completion_args=("--env" "BP_GO_TARGETS=./cmd/completion")
   completion_args+=($buildArgs)
+  if [ -n "${PACK_CACHE_DIR:-}" ]; then
+    completion_args+=("--cache" "\"type=build;format=bind;source=${PACK_CACHE_DIR}/completion\"")
+  fi
   completion_args="${completion_args[@]}";
 
   cat <<EOT > $path
