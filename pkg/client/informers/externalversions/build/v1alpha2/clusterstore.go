@@ -28,16 +28,45 @@ import (
 	buildv1alpha2 "github.com/pivotal/kpack/pkg/client/listers/build/v1alpha2"
 	v1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	runtime "k8s.io/apimachinery/pkg/runtime"
+	schema "k8s.io/apimachinery/pkg/runtime/schema"
 	watch "k8s.io/apimachinery/pkg/watch"
 	cache "k8s.io/client-go/tools/cache"
 )
 
 // ClusterStoreInformer provides access to a shared informer and lister for
-// ClusterStores.
+// ClusterStores. Prefer using the type-safe variant (see [TypedClusterStoreInformer]).
 type ClusterStoreInformer interface {
 	Informer() cache.SharedIndexInformer
 	Lister() buildv1alpha2.ClusterStoreLister
 }
+
+// TypedClusterStoreInformer provides access to a shared informer and lister for
+// ClusterStores, including the type-safe TypedInformer variant.
+// It is a superset of ClusterStoreInformer.
+type TypedClusterStoreInformer interface {
+	Informer() cache.SharedIndexInformer
+	TypedInformer() ClusterStoreIndexInformer
+	Lister() buildv1alpha2.ClusterStoreLister
+}
+
+// ClusterStoreIndexInformer is a wrapper around the underlying [cache.SharedIndexInformer]
+// with type-safe variants of several methods.
+type ClusterStoreIndexInformer cache.TypedSharedIndexInformer[*apisbuildv1alpha2.ClusterStore]
+
+// ClusterStoreHandlerFuncs is a specialization of [cache.TypedResourceEventHandlerFuncs] for ClusterStore.
+type ClusterStoreHandlerFuncs = cache.TypedResourceEventHandlerFuncs[*apisbuildv1alpha2.ClusterStore]
+
+// ClusterStoreDetailedHandlerFuncs is a specialization of [cache.TypedResourceEventHandlerDetailedFuncs] for ClusterStore.
+type ClusterStoreDetailedHandlerFuncs = cache.TypedResourceEventHandlerDetailedFuncs[*apisbuildv1alpha2.ClusterStore]
+
+// ClusterStoreFilteringHandler is a specialization of [cache.TypedFilteringResourceEventHandler] for ClusterStore.
+type ClusterStoreFilteringHandler = cache.TypedFilteringResourceEventHandler[*apisbuildv1alpha2.ClusterStore]
+
+// ClusterStoreIndexers is a specialization of [cache.TypedIndexers] for ClusterStore.
+type ClusterStoreIndexers = cache.TypedIndexers[*apisbuildv1alpha2.ClusterStore]
+
+// DeletedClusterStore is a specialization of [cache.DeletedObject] for ClusterStore.
+type DeletedClusterStore = cache.DeletedObject[*apisbuildv1alpha2.ClusterStore]
 
 type clusterStoreInformer struct {
 	factory          internalinterfaces.SharedInformerFactory
@@ -47,55 +76,132 @@ type clusterStoreInformer struct {
 // NewClusterStoreInformer constructs a new informer for ClusterStore type.
 // Always prefer using an informer factory to get a shared informer instead of getting an independent
 // one. This reduces memory footprint and number of connections to the server.
+// If you really need an independent one, prefer using the type-safe variant (see [NewTypedClusterStoreInformer]).
 func NewClusterStoreInformer(client versioned.Interface, resyncPeriod time.Duration, indexers cache.Indexers) cache.SharedIndexInformer {
-	return NewFilteredClusterStoreInformer(client, resyncPeriod, indexers, nil)
+	return NewClusterStoreInformerWithOptions(client, internalinterfaces.InformerOptions{ResyncPeriod: resyncPeriod, Indexers: indexers})
+}
+
+// NewTypedClusterStoreInformer constructs a new informer for ClusterStore type.
+// Always prefer using an informer factory to get a shared informer instead of getting an independent
+// one. This reduces memory footprint and number of connections to the server.
+func NewTypedClusterStoreInformer(client versioned.Interface, resyncPeriod time.Duration, indexers ClusterStoreIndexers) ClusterStoreIndexInformer {
+	return NewTypedClusterStoreInformerWithOptions(client, internalinterfaces.InformerOptions{ResyncPeriod: resyncPeriod, Indexers: cache.TypedIndexersToIndexers(indexers)})
 }
 
 // NewFilteredClusterStoreInformer constructs a new informer for ClusterStore type.
 // Always prefer using an informer factory to get a shared informer instead of getting an independent
 // one. This reduces memory footprint and number of connections to the server.
+// If you really need an independent one, prefer using the type-safe variant (see [NewTypedFilteredClusterStoreInformer]).
 func NewFilteredClusterStoreInformer(client versioned.Interface, resyncPeriod time.Duration, indexers cache.Indexers, tweakListOptions internalinterfaces.TweakListOptionsFunc) cache.SharedIndexInformer {
-	return cache.NewSharedIndexInformer(
-		&cache.ListWatch{
-			ListFunc: func(options v1.ListOptions) (runtime.Object, error) {
+	return NewTypedClusterStoreInformerWithOptions(client, internalinterfaces.InformerOptions{ResyncPeriod: resyncPeriod, Indexers: indexers, TweakListOptions: tweakListOptions})
+}
+
+// NewTypedFilteredClusterStoreInformer constructs a new informer for ClusterStore type.
+// Always prefer using an informer factory to get a shared informer instead of getting an independent
+// one. This reduces memory footprint and number of connections to the server.
+func NewTypedFilteredClusterStoreInformer(client versioned.Interface, resyncPeriod time.Duration, indexers ClusterStoreIndexers, tweakListOptions internalinterfaces.TweakListOptionsFunc) ClusterStoreIndexInformer {
+	return NewTypedClusterStoreInformerWithOptions(client, internalinterfaces.InformerOptions{ResyncPeriod: resyncPeriod, Indexers: cache.TypedIndexersToIndexers(indexers), TweakListOptions: tweakListOptions})
+}
+
+// NewClusterStoreInformerWithOptions constructs a new informer for ClusterStore type with additional options.
+// Always prefer using an informer factory to get a shared informer instead of getting an independent
+// one. This reduces memory footprint and number of connections to the server.
+// If you really need an independent one, prefer using the type-safe variant (see [NewTypedClusterStoreInformerWithOptions]).
+func NewClusterStoreInformerWithOptions(client versioned.Interface, options internalinterfaces.InformerOptions) cache.SharedIndexInformer {
+	return NewTypedClusterStoreInformerWithOptions(client, options)
+}
+
+// NewTypedClusterStoreInformerWithOptions constructs a new informer for ClusterStore type with additional options.
+// Always prefer using an informer factory to get a shared informer instead of getting an independent
+// one. This reduces memory footprint and number of connections to the server.
+func NewTypedClusterStoreInformerWithOptions(client versioned.Interface, options internalinterfaces.InformerOptions) ClusterStoreIndexInformer {
+	gvr := schema.GroupVersionResource{Group: "kpack.io", Version: "v1alpha2", Resource: "clusterstores"}
+	identifier := options.InformerName.WithResource(gvr)
+	tweakListOptions := options.TweakListOptions
+	return cache.NewTypedSharedIndexInformer[*apisbuildv1alpha2.ClusterStore](cache.NewSharedIndexInformerWithOptions(
+		cache.ToListWatcherWithWatchListSemantics(&cache.ListWatch{
+			ListFunc: func(opts v1.ListOptions) (runtime.Object, error) {
 				if tweakListOptions != nil {
-					tweakListOptions(&options)
+					tweakListOptions(&opts)
 				}
-				return client.KpackV1alpha2().ClusterStores().List(context.Background(), options)
+				return client.KpackV1alpha2().ClusterStores().List(context.Background(), opts)
 			},
-			WatchFunc: func(options v1.ListOptions) (watch.Interface, error) {
+			WatchFunc: func(opts v1.ListOptions) (watch.Interface, error) {
 				if tweakListOptions != nil {
-					tweakListOptions(&options)
+					tweakListOptions(&opts)
 				}
-				return client.KpackV1alpha2().ClusterStores().Watch(context.Background(), options)
+				return client.KpackV1alpha2().ClusterStores().Watch(context.Background(), opts)
 			},
-			ListWithContextFunc: func(ctx context.Context, options v1.ListOptions) (runtime.Object, error) {
+			ListWithContextFunc: func(ctx context.Context, opts v1.ListOptions) (runtime.Object, error) {
 				if tweakListOptions != nil {
-					tweakListOptions(&options)
+					tweakListOptions(&opts)
 				}
-				return client.KpackV1alpha2().ClusterStores().List(ctx, options)
+				return client.KpackV1alpha2().ClusterStores().List(ctx, opts)
 			},
-			WatchFuncWithContext: func(ctx context.Context, options v1.ListOptions) (watch.Interface, error) {
+			WatchFuncWithContext: func(ctx context.Context, opts v1.ListOptions) (watch.Interface, error) {
 				if tweakListOptions != nil {
-					tweakListOptions(&options)
+					tweakListOptions(&opts)
 				}
-				return client.KpackV1alpha2().ClusterStores().Watch(ctx, options)
+				return client.KpackV1alpha2().ClusterStores().Watch(ctx, opts)
 			},
-		},
+		}, client),
 		&apisbuildv1alpha2.ClusterStore{},
-		resyncPeriod,
-		indexers,
-	)
+		cache.SharedIndexInformerOptions{
+			ResyncPeriod: options.ResyncPeriod,
+			Indexers:     options.Indexers,
+			Identifier:   identifier,
+		},
+	))
 }
 
 func (f *clusterStoreInformer) defaultInformer(client versioned.Interface, resyncPeriod time.Duration) cache.SharedIndexInformer {
-	return NewFilteredClusterStoreInformer(client, resyncPeriod, cache.Indexers{cache.NamespaceIndex: cache.MetaNamespaceIndexFunc}, f.tweakListOptions)
+	return NewTypedClusterStoreInformerWithOptions(client, internalinterfaces.InformerOptions{ResyncPeriod: resyncPeriod, Indexers: cache.Indexers{cache.NamespaceIndex: cache.MetaNamespaceIndexFunc}, InformerName: f.factory.InformerName(), TweakListOptions: f.tweakListOptions})
 }
 
 func (f *clusterStoreInformer) Informer() cache.SharedIndexInformer {
-	return f.factory.InformerFor(&apisbuildv1alpha2.ClusterStore{}, f.defaultInformer)
+	return f.TypedInformer()
+}
+
+func (f *clusterStoreInformer) TypedInformer() ClusterStoreIndexInformer {
+	return cache.NewTypedSharedIndexInformer[*apisbuildv1alpha2.ClusterStore](f.factory.InformerFor(&apisbuildv1alpha2.ClusterStore{}, f.defaultInformer))
 }
 
 func (f *clusterStoreInformer) Lister() buildv1alpha2.ClusterStoreLister {
 	return buildv1alpha2.NewClusterStoreLister(f.Informer().GetIndexer())
+}
+
+// ToTypedClusterStoreInformer converts an untyped informer into a TypedClusterStoreInformer.
+//
+// WARNING: this conversion is only safe if the informer handles objects of type
+// *ClusterStore. If that is not the case, calling type-safe methods of the returned
+// TypedClusterStoreInformer leads to runtime panics. A safer alternative is to pass
+// around a TypedClusterStoreInformer instances that was obtained from a
+// SharedInformerFactory.
+func ToTypedClusterStoreInformer(informer ClusterStoreInformer) TypedClusterStoreInformer {
+	if informer, ok := informer.(TypedClusterStoreInformer); ok {
+		return informer
+	}
+	return &clusterStoreTypedInformerAdapter{informer}
+}
+
+type clusterStoreTypedInformerAdapter struct {
+	ClusterStoreInformer
+}
+
+func (a *clusterStoreTypedInformerAdapter) TypedInformer() ClusterStoreIndexInformer {
+	return cache.NewTypedSharedIndexInformer[*apisbuildv1alpha2.ClusterStore](a.Informer())
+}
+
+// ToClusterStoreIndexInformer converts an untyped informer into a ClusterStoreIndexInformer.
+//
+// WARNING: this conversion is only safe if the informer handles objects of type
+// *ClusterStore. If that is not the case, calling type-safe methods of the returned
+// ClusterStoreIndexInformer leads to runtime panics. A safer alternative is to pass
+// around a ClusterStoreIndexInformer instances that was obtained from a
+// SharedInformerFactory.
+func ToClusterStoreIndexInformer(informer cache.SharedIndexInformer) ClusterStoreIndexInformer {
+	if informer, ok := informer.(ClusterStoreIndexInformer); ok {
+		return informer
+	}
+	return cache.NewTypedSharedIndexInformer[*apisbuildv1alpha2.ClusterStore](informer)
 }
