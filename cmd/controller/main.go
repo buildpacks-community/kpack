@@ -1,5 +1,8 @@
 package main
 
+// Must be imported first so init() runs before k8s.io/client-go/features.
+import _ "github.com/pivotal/kpack/pkg/compat"
+
 import (
 	"context"
 	"flag"
@@ -9,8 +12,8 @@ import (
 	"time"
 
 	"github.com/Masterminds/semver/v3"
-	"github.com/sigstore/cosign/v2/cmd/cosign/cli/sign"
-	ociremote "github.com/sigstore/cosign/v2/pkg/oci/remote"
+	"github.com/sigstore/cosign/v3/cmd/cosign/cli/sign"
+	ociremote "github.com/sigstore/cosign/v3/pkg/oci/remote"
 	"go.uber.org/zap"
 	"golang.org/x/sync/errgroup"
 	"k8s.io/client-go/dynamic"
@@ -25,8 +28,7 @@ import (
 	"knative.dev/pkg/injection"
 	"knative.dev/pkg/injection/sharedmain"
 	"knative.dev/pkg/logging"
-	"knative.dev/pkg/metrics"
-	"knative.dev/pkg/profiling"
+	k8sruntime "knative.dev/pkg/observability/runtime/k8s"
 	"knative.dev/pkg/signals"
 
 	"github.com/pivotal/kpack/cmd"
@@ -100,9 +102,9 @@ func main() {
 	}
 
 	ctx := signals.NewContext()
-	logger, configMapWatcher, profilingServer := genericControllerSetup(ctx, clusterConfig)
+	logger, configMapWatcher, profilingServer, flushObservability := genericControllerSetup(ctx, clusterConfig)
 	defer logger.Sync()
-	defer metrics.FlushExporter()
+	defer flushObservability()
 
 	client, err := versioned.NewForConfig(clusterConfig)
 	if err != nil {
@@ -192,7 +194,7 @@ func main() {
 	builderCreator := &cnb.RemoteBuilderCreator{
 		RegistryClient: &registry.Client{},
 		KpackVersion:   cmd.Identifer,
-		ImageSigner:    cosign.NewImageSigner(sign.SignCmd, ociremote.SignatureTag),
+		ImageSigner:    cosign.NewImageSigner(sign.SignCmd, ociremote.Referrers),
 	}
 
 	podProgressLogger := &buildchange.ProgressLogger{
@@ -296,9 +298,7 @@ func runGroup(ctx context.Context, fns ...func(ctx context.Context) error) error
 const controllerCount = 7
 
 // lifted from knative.dev/pkg/injection/sharedmain
-func genericControllerSetup(ctx context.Context, restCfg *rest.Config) (*zap.SugaredLogger, *informer.InformedWatcher, *http.Server) {
-	metrics.MemStatsOrDie(ctx)
-
+func genericControllerSetup(ctx context.Context, restCfg *rest.Config) (*zap.SugaredLogger, *informer.InformedWatcher, *k8sruntime.ProfilingServer, func()) {
 	// Adjust our client's rate limits based on the number of controllers we are running.
 	restCfg.QPS = float32(controllerCount) * rest.DefaultQPS * float32(cfg.ScalingFactor)
 	restCfg.Burst = controllerCount * rest.DefaultBurst * cfg.ScalingFactor
@@ -306,15 +306,27 @@ func genericControllerSetup(ctx context.Context, restCfg *rest.Config) (*zap.Sug
 
 	logger, atomicLevel := sharedmain.SetupLoggerOrDie(ctx, component)
 	ctx = logging.WithLogger(ctx, logger)
-	profilingHandler := profiling.NewHandler(logger, false)
-	profilingServer := profiling.NewServer(profilingHandler)
+	profilingServer := k8sruntime.NewProfilingServer(logger.Named("pprof"))
 
 	sharedmain.CheckK8sClientMinimumVersionOrDie(ctx, logger)
 	cmw := sharedmain.SetupConfigMapWatchOrDie(ctx, logger)
-	sharedmain.WatchLoggingConfigOrDie(ctx, cmw, logger, atomicLevel, component)
-	sharedmain.WatchObservabilityConfigOrDie(ctx, cmw, profilingHandler, logger, component)
+	mp, tp := sharedmain.SetupObservabilityOrDie(ctx, component, logger, profilingServer)
+	flushObservability := func() {
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
 
-	return logger, cmw, profilingServer
+		if err := mp.Shutdown(shutdownCtx); err != nil {
+			logger.Errorw("Error flushing metrics", zap.Error(err))
+		}
+		if err := tp.Shutdown(shutdownCtx); err != nil {
+			logger.Errorw("Error flushing traces", zap.Error(err))
+		}
+	}
+
+	sharedmain.WatchLoggingConfigOrDie(ctx, cmw, logger, atomicLevel, component)
+	sharedmain.WatchObservabilityConfigOrDie(ctx, cmw, profilingServer, logger, component)
+
+	return logger, cmw, profilingServer, flushObservability
 }
 
 func waitForSync(stopCh <-chan struct{}, indexFormers ...cache.SharedIndexInformer) {

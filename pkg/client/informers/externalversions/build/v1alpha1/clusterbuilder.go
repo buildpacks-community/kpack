@@ -28,16 +28,45 @@ import (
 	buildv1alpha1 "github.com/pivotal/kpack/pkg/client/listers/build/v1alpha1"
 	v1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	runtime "k8s.io/apimachinery/pkg/runtime"
+	schema "k8s.io/apimachinery/pkg/runtime/schema"
 	watch "k8s.io/apimachinery/pkg/watch"
 	cache "k8s.io/client-go/tools/cache"
 )
 
 // ClusterBuilderInformer provides access to a shared informer and lister for
-// ClusterBuilders.
+// ClusterBuilders. Prefer using the type-safe variant (see [TypedClusterBuilderInformer]).
 type ClusterBuilderInformer interface {
 	Informer() cache.SharedIndexInformer
 	Lister() buildv1alpha1.ClusterBuilderLister
 }
+
+// TypedClusterBuilderInformer provides access to a shared informer and lister for
+// ClusterBuilders, including the type-safe TypedInformer variant.
+// It is a superset of ClusterBuilderInformer.
+type TypedClusterBuilderInformer interface {
+	Informer() cache.SharedIndexInformer
+	TypedInformer() ClusterBuilderIndexInformer
+	Lister() buildv1alpha1.ClusterBuilderLister
+}
+
+// ClusterBuilderIndexInformer is a wrapper around the underlying [cache.SharedIndexInformer]
+// with type-safe variants of several methods.
+type ClusterBuilderIndexInformer cache.TypedSharedIndexInformer[*apisbuildv1alpha1.ClusterBuilder]
+
+// ClusterBuilderHandlerFuncs is a specialization of [cache.TypedResourceEventHandlerFuncs] for ClusterBuilder.
+type ClusterBuilderHandlerFuncs = cache.TypedResourceEventHandlerFuncs[*apisbuildv1alpha1.ClusterBuilder]
+
+// ClusterBuilderDetailedHandlerFuncs is a specialization of [cache.TypedResourceEventHandlerDetailedFuncs] for ClusterBuilder.
+type ClusterBuilderDetailedHandlerFuncs = cache.TypedResourceEventHandlerDetailedFuncs[*apisbuildv1alpha1.ClusterBuilder]
+
+// ClusterBuilderFilteringHandler is a specialization of [cache.TypedFilteringResourceEventHandler] for ClusterBuilder.
+type ClusterBuilderFilteringHandler = cache.TypedFilteringResourceEventHandler[*apisbuildv1alpha1.ClusterBuilder]
+
+// ClusterBuilderIndexers is a specialization of [cache.TypedIndexers] for ClusterBuilder.
+type ClusterBuilderIndexers = cache.TypedIndexers[*apisbuildv1alpha1.ClusterBuilder]
+
+// DeletedClusterBuilder is a specialization of [cache.DeletedObject] for ClusterBuilder.
+type DeletedClusterBuilder = cache.DeletedObject[*apisbuildv1alpha1.ClusterBuilder]
 
 type clusterBuilderInformer struct {
 	factory          internalinterfaces.SharedInformerFactory
@@ -47,55 +76,132 @@ type clusterBuilderInformer struct {
 // NewClusterBuilderInformer constructs a new informer for ClusterBuilder type.
 // Always prefer using an informer factory to get a shared informer instead of getting an independent
 // one. This reduces memory footprint and number of connections to the server.
+// If you really need an independent one, prefer using the type-safe variant (see [NewTypedClusterBuilderInformer]).
 func NewClusterBuilderInformer(client versioned.Interface, resyncPeriod time.Duration, indexers cache.Indexers) cache.SharedIndexInformer {
-	return NewFilteredClusterBuilderInformer(client, resyncPeriod, indexers, nil)
+	return NewClusterBuilderInformerWithOptions(client, internalinterfaces.InformerOptions{ResyncPeriod: resyncPeriod, Indexers: indexers})
+}
+
+// NewTypedClusterBuilderInformer constructs a new informer for ClusterBuilder type.
+// Always prefer using an informer factory to get a shared informer instead of getting an independent
+// one. This reduces memory footprint and number of connections to the server.
+func NewTypedClusterBuilderInformer(client versioned.Interface, resyncPeriod time.Duration, indexers ClusterBuilderIndexers) ClusterBuilderIndexInformer {
+	return NewTypedClusterBuilderInformerWithOptions(client, internalinterfaces.InformerOptions{ResyncPeriod: resyncPeriod, Indexers: cache.TypedIndexersToIndexers(indexers)})
 }
 
 // NewFilteredClusterBuilderInformer constructs a new informer for ClusterBuilder type.
 // Always prefer using an informer factory to get a shared informer instead of getting an independent
 // one. This reduces memory footprint and number of connections to the server.
+// If you really need an independent one, prefer using the type-safe variant (see [NewTypedFilteredClusterBuilderInformer]).
 func NewFilteredClusterBuilderInformer(client versioned.Interface, resyncPeriod time.Duration, indexers cache.Indexers, tweakListOptions internalinterfaces.TweakListOptionsFunc) cache.SharedIndexInformer {
-	return cache.NewSharedIndexInformer(
-		&cache.ListWatch{
-			ListFunc: func(options v1.ListOptions) (runtime.Object, error) {
+	return NewTypedClusterBuilderInformerWithOptions(client, internalinterfaces.InformerOptions{ResyncPeriod: resyncPeriod, Indexers: indexers, TweakListOptions: tweakListOptions})
+}
+
+// NewTypedFilteredClusterBuilderInformer constructs a new informer for ClusterBuilder type.
+// Always prefer using an informer factory to get a shared informer instead of getting an independent
+// one. This reduces memory footprint and number of connections to the server.
+func NewTypedFilteredClusterBuilderInformer(client versioned.Interface, resyncPeriod time.Duration, indexers ClusterBuilderIndexers, tweakListOptions internalinterfaces.TweakListOptionsFunc) ClusterBuilderIndexInformer {
+	return NewTypedClusterBuilderInformerWithOptions(client, internalinterfaces.InformerOptions{ResyncPeriod: resyncPeriod, Indexers: cache.TypedIndexersToIndexers(indexers), TweakListOptions: tweakListOptions})
+}
+
+// NewClusterBuilderInformerWithOptions constructs a new informer for ClusterBuilder type with additional options.
+// Always prefer using an informer factory to get a shared informer instead of getting an independent
+// one. This reduces memory footprint and number of connections to the server.
+// If you really need an independent one, prefer using the type-safe variant (see [NewTypedClusterBuilderInformerWithOptions]).
+func NewClusterBuilderInformerWithOptions(client versioned.Interface, options internalinterfaces.InformerOptions) cache.SharedIndexInformer {
+	return NewTypedClusterBuilderInformerWithOptions(client, options)
+}
+
+// NewTypedClusterBuilderInformerWithOptions constructs a new informer for ClusterBuilder type with additional options.
+// Always prefer using an informer factory to get a shared informer instead of getting an independent
+// one. This reduces memory footprint and number of connections to the server.
+func NewTypedClusterBuilderInformerWithOptions(client versioned.Interface, options internalinterfaces.InformerOptions) ClusterBuilderIndexInformer {
+	gvr := schema.GroupVersionResource{Group: "kpack.io", Version: "v1alpha1", Resource: "clusterbuilders"}
+	identifier := options.InformerName.WithResource(gvr)
+	tweakListOptions := options.TweakListOptions
+	return cache.NewTypedSharedIndexInformer[*apisbuildv1alpha1.ClusterBuilder](cache.NewSharedIndexInformerWithOptions(
+		cache.ToListWatcherWithWatchListSemantics(&cache.ListWatch{
+			ListFunc: func(opts v1.ListOptions) (runtime.Object, error) {
 				if tweakListOptions != nil {
-					tweakListOptions(&options)
+					tweakListOptions(&opts)
 				}
-				return client.KpackV1alpha1().ClusterBuilders().List(context.Background(), options)
+				return client.KpackV1alpha1().ClusterBuilders().List(context.Background(), opts)
 			},
-			WatchFunc: func(options v1.ListOptions) (watch.Interface, error) {
+			WatchFunc: func(opts v1.ListOptions) (watch.Interface, error) {
 				if tweakListOptions != nil {
-					tweakListOptions(&options)
+					tweakListOptions(&opts)
 				}
-				return client.KpackV1alpha1().ClusterBuilders().Watch(context.Background(), options)
+				return client.KpackV1alpha1().ClusterBuilders().Watch(context.Background(), opts)
 			},
-			ListWithContextFunc: func(ctx context.Context, options v1.ListOptions) (runtime.Object, error) {
+			ListWithContextFunc: func(ctx context.Context, opts v1.ListOptions) (runtime.Object, error) {
 				if tweakListOptions != nil {
-					tweakListOptions(&options)
+					tweakListOptions(&opts)
 				}
-				return client.KpackV1alpha1().ClusterBuilders().List(ctx, options)
+				return client.KpackV1alpha1().ClusterBuilders().List(ctx, opts)
 			},
-			WatchFuncWithContext: func(ctx context.Context, options v1.ListOptions) (watch.Interface, error) {
+			WatchFuncWithContext: func(ctx context.Context, opts v1.ListOptions) (watch.Interface, error) {
 				if tweakListOptions != nil {
-					tweakListOptions(&options)
+					tweakListOptions(&opts)
 				}
-				return client.KpackV1alpha1().ClusterBuilders().Watch(ctx, options)
+				return client.KpackV1alpha1().ClusterBuilders().Watch(ctx, opts)
 			},
-		},
+		}, client),
 		&apisbuildv1alpha1.ClusterBuilder{},
-		resyncPeriod,
-		indexers,
-	)
+		cache.SharedIndexInformerOptions{
+			ResyncPeriod: options.ResyncPeriod,
+			Indexers:     options.Indexers,
+			Identifier:   identifier,
+		},
+	))
 }
 
 func (f *clusterBuilderInformer) defaultInformer(client versioned.Interface, resyncPeriod time.Duration) cache.SharedIndexInformer {
-	return NewFilteredClusterBuilderInformer(client, resyncPeriod, cache.Indexers{cache.NamespaceIndex: cache.MetaNamespaceIndexFunc}, f.tweakListOptions)
+	return NewTypedClusterBuilderInformerWithOptions(client, internalinterfaces.InformerOptions{ResyncPeriod: resyncPeriod, Indexers: cache.Indexers{cache.NamespaceIndex: cache.MetaNamespaceIndexFunc}, InformerName: f.factory.InformerName(), TweakListOptions: f.tweakListOptions})
 }
 
 func (f *clusterBuilderInformer) Informer() cache.SharedIndexInformer {
-	return f.factory.InformerFor(&apisbuildv1alpha1.ClusterBuilder{}, f.defaultInformer)
+	return f.TypedInformer()
+}
+
+func (f *clusterBuilderInformer) TypedInformer() ClusterBuilderIndexInformer {
+	return cache.NewTypedSharedIndexInformer[*apisbuildv1alpha1.ClusterBuilder](f.factory.InformerFor(&apisbuildv1alpha1.ClusterBuilder{}, f.defaultInformer))
 }
 
 func (f *clusterBuilderInformer) Lister() buildv1alpha1.ClusterBuilderLister {
 	return buildv1alpha1.NewClusterBuilderLister(f.Informer().GetIndexer())
+}
+
+// ToTypedClusterBuilderInformer converts an untyped informer into a TypedClusterBuilderInformer.
+//
+// WARNING: this conversion is only safe if the informer handles objects of type
+// *ClusterBuilder. If that is not the case, calling type-safe methods of the returned
+// TypedClusterBuilderInformer leads to runtime panics. A safer alternative is to pass
+// around a TypedClusterBuilderInformer instances that was obtained from a
+// SharedInformerFactory.
+func ToTypedClusterBuilderInformer(informer ClusterBuilderInformer) TypedClusterBuilderInformer {
+	if informer, ok := informer.(TypedClusterBuilderInformer); ok {
+		return informer
+	}
+	return &clusterBuilderTypedInformerAdapter{informer}
+}
+
+type clusterBuilderTypedInformerAdapter struct {
+	ClusterBuilderInformer
+}
+
+func (a *clusterBuilderTypedInformerAdapter) TypedInformer() ClusterBuilderIndexInformer {
+	return cache.NewTypedSharedIndexInformer[*apisbuildv1alpha1.ClusterBuilder](a.Informer())
+}
+
+// ToClusterBuilderIndexInformer converts an untyped informer into a ClusterBuilderIndexInformer.
+//
+// WARNING: this conversion is only safe if the informer handles objects of type
+// *ClusterBuilder. If that is not the case, calling type-safe methods of the returned
+// ClusterBuilderIndexInformer leads to runtime panics. A safer alternative is to pass
+// around a ClusterBuilderIndexInformer instances that was obtained from a
+// SharedInformerFactory.
+func ToClusterBuilderIndexInformer(informer cache.SharedIndexInformer) ClusterBuilderIndexInformer {
+	if informer, ok := informer.(ClusterBuilderIndexInformer); ok {
+		return informer
+	}
+	return cache.NewTypedSharedIndexInformer[*apisbuildv1alpha1.ClusterBuilder](informer)
 }

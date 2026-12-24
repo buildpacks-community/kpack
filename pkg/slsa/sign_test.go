@@ -2,8 +2,11 @@ package slsa
 
 import (
 	"context"
+	"crypto/ecdsa"
 	"crypto/ed25519"
+	"crypto/sha256"
 	"crypto/x509"
+	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
 	"fmt"
@@ -17,15 +20,19 @@ import (
 
 	"github.com/google/go-containerregistry/pkg/name"
 	"github.com/google/go-containerregistry/pkg/registry"
+	"github.com/google/go-containerregistry/pkg/v1/random"
 	"github.com/google/go-containerregistry/pkg/v1/remote"
 	intoto "github.com/in-toto/in-toto-golang/in_toto"
 	slsacommon "github.com/in-toto/in-toto-golang/in_toto/slsa_provenance/common"
 	slsav1 "github.com/in-toto/in-toto-golang/in_toto/slsa_provenance/v1"
 	"github.com/sclevine/spec"
-	"github.com/sigstore/cosign/v2/cmd/cosign/cli/attest"
-	"github.com/sigstore/cosign/v2/cmd/cosign/cli/options"
-	"github.com/sigstore/cosign/v2/cmd/cosign/cli/verify"
-	"github.com/sigstore/cosign/v2/pkg/cosign"
+	"github.com/secure-systems-lab/go-securesystemslib/dsse"
+	"github.com/sigstore/cosign/v3/cmd/cosign/cli/attest"
+	"github.com/sigstore/cosign/v3/cmd/cosign/cli/options"
+	"github.com/sigstore/cosign/v3/cmd/cosign/cli/verify"
+	"github.com/sigstore/cosign/v3/pkg/cosign"
+	ociremote "github.com/sigstore/cosign/v3/pkg/oci/remote"
+	sgbundle "github.com/sigstore/sigstore-go/pkg/bundle"
 	"github.com/stretchr/testify/require"
 )
 
@@ -88,7 +95,7 @@ func testSigner(t *testing.T, when spec.G, it spec.S) {
 
 	when("signing statements", func() {
 		formatPayload := func(sigs string) string {
-			return fmt.Sprintf(`{"payloadType":"application/vnd.in-toto+json","payload":"eyJfdHlwZSI6Imh0dHBzOi8vaW4tdG90by5pby9TdGF0ZW1lbnQvdjAuMSIsInByZWRpY2F0ZVR5cGUiOiJodHRwczovL3Nsc2EuZGV2L3Byb3ZlbmFuY2UvdjEiLCJzdWJqZWN0IjpbeyJuYW1lIjoic3ViamVjdCIsImRpZ2VzdCI6eyJzaGEyNTYiOiJzb21lLXNoYSJ9fV0sInByZWRpY2F0ZSI6eyJidWlsZERlZmluaXRpb24iOnsiYnVpbGRUeXBlIjoiYnVpbGQtdHlwZSIsImV4dGVybmFsUGFyYW1ldGVycyI6eyJleHRlcm5hbCI6InBhcmFtIn0sImludGVybmFsUGFyYW1ldGVycyI6eyJpbnRlcm5hbCI6InBhcmFtIn19LCJydW5EZXRhaWxzIjp7ImJ1aWxkZXIiOnsiaWQiOiJ1bnNpZ25lZCIsInZlcnNpb24iOnsic29tZSI6InZlcnNpb24ifX0sIm1ldGFkYXRhIjp7Imludm9jYXRpb25JRCI6InNvbWUtaW52b2NhdGlvbi1pZCIsInN0YXJ0ZWRPbiI6IjIwMjMtMDEtMDFUMDE6MDA6MDBaIiwiZmluaXNoZWRPbiI6IjIwMjMtMDEtMDFUMDE6MDA6MDBaIn19fX0=","signatures":[%v]}`, sigs)
+			return fmt.Sprintf(`{"payloadType":"application/vnd.in-toto+json","payload":"eyJfdHlwZSI6Imh0dHBzOi8vaW4tdG90by5pby9TdGF0ZW1lbnQvdjAuMSIsInByZWRpY2F0ZVR5cGUiOiJodHRwczovL3Nsc2EuZGV2L3Byb3ZlbmFuY2UvdjEiLCJzdWJqZWN0IjpbeyJuYW1lIjoic3ViamVjdCIsImRpZ2VzdCI6eyJzaGEyNTYiOiJzb21lLXNoYSJ9fV0sInByZWRpY2F0ZSI6eyJidWlsZERlZmluaXRpb24iOnsiYnVpbGRUeXBlIjoiYnVpbGQtdHlwZSIsImV4dGVybmFsUGFyYW1ldGVycyI6eyJleHRlcm5hbCI6InBhcmFtIn0sImludGVybmFsUGFyYW1ldGVycyI6eyJpbnRlcm5hbCI6InBhcmFtIn19LCJydW5EZXRhaWxzIjp7ImJ1aWxkZXIiOnsiaWQiOiJ1bnNpZ25lZCIsInZlcnNpb24iOnsic29tZSI6InZlcnNpb24ifX0sIm1ldGFkYXRhIjp7Imludm9jYXRpb25JZCI6InNvbWUtaW52b2NhdGlvbi1pZCIsInN0YXJ0ZWRPbiI6IjIwMjMtMDEtMDFUMDE6MDA6MDBaIiwiZmluaXNoZWRPbiI6IjIwMjMtMDEtMDFUMDE6MDA6MDBaIn19fX0=","signatures":[%v]}`, sigs)
 		}
 
 		it("outputs the correct format when no signer is present", func() {
@@ -128,7 +135,7 @@ S5CYclcJQ7nokUAdf5OjKmAPa5dDnYnVcebi0Bk31GLA
 
 			// Note: the golang stdlib RSA PKCS1v15 signing is deterministic, so we get to enjoy
 			// hardcoding the signature. Other libraries and online checkers aren't neccessarily so.
-			expected := formatPayload(`{"keyid":"some-rsa-key","sig":"qyhZenrI9bhGs3MUFSNTJXtJvYqN5ZuJF3TVlhl7U/zPjGHk1s5DOsZoIgp0V8sxGpah96k5YIxAMDcW96JgAWfe1FT3FhNTH43ZPI4nkbk/FCZRQHhIxkOhp6rUQY4C+rI3e/EWLCUO6bWouH0+VzN1BbtXLTlqm3+/eM1BPRI="}`)
+			expected := formatPayload(`{"keyid":"some-rsa-key","sig":"OXHJb1KkzbkSxQ7x0Nt8ohYin7i9s/FHJIJrVzeSj21mzkgydTmGBQZiojqumEM2RiNISWz+AacTLGRgNFBn4/i2xzKHckIJD04O6tNM/jLFjMBQGzImlb24pBKHoV5WPZJZcT2UAZp0Uh8FxOD9fCZO6fkfLfMlj55D40cp/Qo="}`)
 			require.Equal(t, expected, string(bytes))
 		})
 
@@ -151,8 +158,21 @@ P4amRng1j+1PnrdDixxQJtmAZT1lJZdXvQ==
 			bytes, err := attester.Sign(ctx, statement, signer)
 			require.NoError(t, err)
 
-			expected := formatPayload(`{"keyid":"some-ecdsa-key","sig":"MEUCIQCBPU7x0+KOBggqbfGGLFjsRilVD94yzOMPnDuAWhAVfgIgPDA5A2NwqPTo2ABJ/KNahJy38QfljO9GtuafK0RI5F0="}`)
-			require.Equal(t, expected, string(bytes))
+			// Go 1.26+ ignores custom rand readers in ecdsa.SignASN1, so verify the
+			// envelope fields and ECDSA signature instead of hardcoding a nonce-dependent sig.
+			var env dsse.Envelope
+			require.NoError(t, json.Unmarshal(bytes, &env))
+			require.Equal(t, IntotoPayloadType, env.PayloadType)
+			expectedPayload, err := json.Marshal(statement)
+			require.NoError(t, err)
+			require.Equal(t, base64.StdEncoding.EncodeToString(expectedPayload), env.Payload)
+			require.Len(t, env.Signatures, 1)
+			require.Equal(t, "some-ecdsa-key", env.Signatures[0].KeyID)
+
+			sig, err := base64.StdEncoding.DecodeString(env.Signatures[0].Sig)
+			require.NoError(t, err)
+			paeHash := sha256.Sum256(dsse.PAE(IntotoPayloadType, expectedPayload))
+			require.True(t, ecdsa.VerifyASN1(&k.PublicKey, paeHash[:], sig))
 		})
 
 		it("outputs the correct format when ed25519 signer is used", func() {
@@ -170,7 +190,7 @@ MC4CAQAwBQYDK2VwBCIEIATRP4Od4Mta/KjTO7c99nfGL/PCUn9Grn7mnXCiIXuW
 			bytes, err := attester.Sign(ctx, statement, signer)
 			require.NoError(t, err)
 
-			expected := formatPayload(`{"keyid":"some-ed25519-key","sig":"f4Ch73gK9ZBrM1uD+ifTffZ2sQfiQcBRQpUOBa0TCFN5/nIGnce7VXxB8t8fL1aD7OGCIxeovSKsrbt54dNZCA=="}`)
+			expected := formatPayload(`{"keyid":"some-ed25519-key","sig":"cN+atE+YcjImZ3i1pvV+gUbsvf36YM0jBhiiaSJCbpiF0bmu6nM44KITlj6tNTklCGeDncwtI8U2vQFDs1lsBg=="}`)
 			require.Equal(t, expected, string(bytes))
 		})
 
@@ -197,7 +217,7 @@ ReiVnVr2kT44fA==
 				bytes, err := attester.Sign(ctx, statement, signer)
 				require.NoError(t, err)
 
-				expected := formatPayload(`{"keyid":"some-rsa-key","sig":"FqnF6A48fXhdW3xuTcRe1rChnyosp/Dap0y2Y+u4qe/Xd3zXuCR0mbejw8cxk5jqbewDwby/Uw8g+cINYR8H733AM8x1tRYOCuHMdAphATL+7KcESn9eNuKnOT2ioOsdrKHNqmpbHXJ8JcRLLhVLlVcJ7nX5RLja9+2PNqYIkAU="}`)
+				expected := formatPayload(`{"keyid":"some-rsa-key","sig":"kcNt53XHUkEL1DnZQTBkaoIVGhmHMSsuSWMb00PHVlVeMHoqFxKb4/4k9arnDsGaYFmr/xJe4AbQ8iRGggvvmVHXPdaGtU50wBuGf2BaSKPJHbxkdQXUXfpfvZIqtoKsxxx+HSWARL93DeuP8WgGE6jEwZn/cjtMqeY2JpqGhWk="}`)
 				require.Equal(t, expected, string(bytes))
 			})
 
@@ -213,7 +233,7 @@ MC4CAQAwBQYDK2VwBCIEIATRP4Od4Mta/KjTO7c99nfGL/PCUn9Grn7mnXCiIXuW
 				bytes, err := attester.Sign(ctx, statement, signer)
 				require.NoError(t, err)
 
-				expected := formatPayload(`{"keyid":"some-ed25519-key","sig":"f4Ch73gK9ZBrM1uD+ifTffZ2sQfiQcBRQpUOBa0TCFN5/nIGnce7VXxB8t8fL1aD7OGCIxeovSKsrbt54dNZCA=="}`)
+				expected := formatPayload(`{"keyid":"some-ed25519-key","sig":"cN+atE+YcjImZ3i1pvV+gUbsvf36YM0jBhiiaSJCbpiF0bmu6nM44KITlj6tNTklCGeDncwtI8U2vQFDs1lsBg=="}`)
 				require.Equal(t, expected, string(bytes))
 			})
 
@@ -230,7 +250,7 @@ MC4CAQAwBQYDK2VwBCIEIATRP4Od4Mta/KjTO7c99nfGL/PCUn9Grn7mnXCiIXuW
 			server     *httptest.Server
 			sinkLogger = log.New(io.Discard, "", 0)
 
-			repo, digest, attTag    string
+			repo, digest            string
 			privKeyFile, pubKeyFile string
 			predicateFile           string
 		)
@@ -239,13 +259,20 @@ MC4CAQAwBQYDK2VwBCIEIATRP4Od4Mta/KjTO7c99nfGL/PCUn9Grn7mnXCiIXuW
 			server = httptest.NewServer(registry.New(registry.Logger(sinkLogger)))
 
 			repo = fmt.Sprintf("%v/some-image", strings.TrimPrefix(server.URL, "http://"))
-			digest = fmt.Sprintf("%v@sha256:2074f12a86b413824be18bf6471e7b6b9c13bce83832fe18efc635591d9cb1d3", repo)
-			attTag = fmt.Sprintf("%v:sha256-2074f12a86b413824be18bf6471e7b6b9c13bce83832fe18efc635591d9cb1d3.att", repo)
+			img, err := random.Image(512, 1)
+			require.NoError(t, err)
+			imgRef, err := name.ParseReference(repo)
+			require.NoError(t, err)
+			require.NoError(t, remote.Write(imgRef, img))
+			imgHash, err := img.Digest()
+			require.NoError(t, err)
+
+			digest = fmt.Sprintf("%v@%v", repo, imgHash.String())
 
 			statement.Subject = []intoto.Subject{{
 				Name: repo,
 				Digest: slsacommon.DigestSet{
-					"sha256": "2074f12a86b413824be18bf6471e7b6b9c13bce83832fe18efc635591d9cb1d3",
+					imgHash.Algorithm: imgHash.Hex,
 				},
 			}}
 
@@ -263,10 +290,10 @@ MC4CAQAwBQYDK2VwBCIEIATRP4Od4Mta/KjTO7c99nfGL/PCUn9Grn7mnXCiIXuW
 			predicateFile = f.Name()
 		})
 
-		it("generates the same image tag", func() {
+		it("generates a verifiable attestation bundle", func() {
 			// attest image via cosign
 			cmd := attest.AttestCommand{
-				KeyOpts:        options.KeyOpts{KeyRef: privKeyFile},
+				KeyOpts:        options.KeyOpts{KeyRef: privKeyFile, NewBundleFormat: true},
 				TlogUpload:     false,
 				PredicateType:  options.PredicateSLSA1,
 				PredicatePath:  predicateFile,
@@ -275,31 +302,49 @@ MC4CAQAwBQYDK2VwBCIEIATRP4Od4Mta/KjTO7c99nfGL/PCUn9Grn7mnXCiIXuW
 			err := cmd.Exec(ctx, digest)
 			require.NoError(t, err)
 
-			ref1, err := name.ParseReference(attTag)
-			require.NoError(t, err)
-			img1, err := remote.Image(ref1)
+			bundleMediaType, err := sgbundle.MediaTypeString("0.3")
 			require.NoError(t, err)
 
-			// delete image so we can reuse the same digest w/o appending signatures
-			err = remote.Delete(ref1)
+			digestRef, err := name.NewDigest(digest)
 			require.NoError(t, err)
+
+			referrers, err := ociremote.Referrers(digestRef, bundleMediaType)
+			require.NoError(t, err)
+			require.NotEmpty(t, referrers.Manifests)
+			cosignRef := digestRef.Context().Digest(referrers.Manifests[0].Digest.String())
+			img1, err := remote.Image(cosignRef)
+			require.NoError(t, err)
+
+			// use a fresh image digest for our implementation since ggcr's in-memory registry
+			// leaves stale entries in the referrers index after deleting a referrer manifest
+			img2Subject, err := random.Image(512, 1)
+			require.NoError(t, err)
+			img2Ref, err := name.ParseReference(repo)
+			require.NoError(t, err)
+			require.NoError(t, remote.Write(img2Ref, img2Subject))
+			img2Hash, err := img2Subject.Digest()
+			require.NoError(t, err)
+			digest2 := fmt.Sprintf("%v@%v", repo, img2Hash.String())
 
 			// attest image via our implementation
 			signer := loadCosignSigner(t, privKeyFile)
 			payload, err := attester.Sign(ctx, statement, signer)
 			require.NoError(t, err)
-			img2, _, err := attester.Write(ctx, digest, payload, nil)
+			img2, _, err := attester.Write(ctx, digest2, payload, nil)
 			require.NoError(t, err)
 
-			// assert attestation images are the same
-			// note that because cryptographic signings aren't deterministic (a random k is generated each
-			// time), we can't assert on digest or contents
-			size1, err := img1.Size()
+			// Verify both produce a single v0.3 Sigstore bundle layer
+			layers1, err := img1.Layers()
 			require.NoError(t, err)
-			size2, err := img2.Size()
+			require.Len(t, layers1, 1)
+			layers2, err := img2.Layers()
 			require.NoError(t, err)
-
-			require.Equal(t, size1, size2)
+			require.Len(t, layers2, 1)
+			mt1, err := layers1[0].MediaType()
+			require.NoError(t, err)
+			mt2, err := layers2[0].MediaType()
+			require.NoError(t, err)
+			require.Equal(t, mt1, mt2)
 		})
 
 		it("is verifiable by cosign", func() {
@@ -310,11 +355,12 @@ MC4CAQAwBQYDK2VwBCIEIATRP4Od4Mta/KjTO7c99nfGL/PCUn9Grn7mnXCiIXuW
 			_, _, err = attester.Write(ctx, digest, payload, nil)
 			require.NoError(t, err)
 
-			// attest image via cosign
+			// verify image via cosign
 			cmd := verify.VerifyAttestationCommand{
-				IgnoreTlog:    true,
-				KeyRef:        pubKeyFile,
-				PredicateType: options.PredicateSLSA1,
+				IgnoreTlog:      true,
+				KeyRef:          pubKeyFile,
+				PredicateType:   options.PredicateSLSA1,
+				NewBundleFormat: true,
 			}
 			err = cmd.Exec(ctx, []string{digest})
 			require.NoError(t, err, "Result differs from `cosign verify-attestation`")

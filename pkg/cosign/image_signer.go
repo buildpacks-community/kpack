@@ -8,10 +8,12 @@ import (
 	"github.com/buildpacks/lifecycle/platform/files"
 	"github.com/google/go-containerregistry/pkg/authn"
 	"github.com/google/go-containerregistry/pkg/name"
+	v1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/google/go-containerregistry/pkg/v1/remote"
 	"github.com/pkg/errors"
-	cosignoptions "github.com/sigstore/cosign/v2/cmd/cosign/cli/options"
-	cosignremote "github.com/sigstore/cosign/v2/pkg/oci/remote"
+	cosignoptions "github.com/sigstore/cosign/v3/cmd/cosign/cli/options"
+	cosignremote "github.com/sigstore/cosign/v3/pkg/oci/remote"
+	sgbundle "github.com/sigstore/sigstore-go/pkg/bundle"
 	corev1 "k8s.io/api/core/v1"
 
 	"github.com/pivotal/kpack/pkg/apis/build/v1alpha2"
@@ -23,9 +25,9 @@ const (
 	CosignDockerMediaTypesEnv = "COSIGN_DOCKER_MEDIA_TYPES"
 )
 
-type SignFunc func(*cosignoptions.RootOptions, cosignoptions.KeyOpts, cosignoptions.SignOptions, []string) error
+type SignFunc func(context.Context, *cosignoptions.RootOptions, cosignoptions.KeyOpts, cosignoptions.SignOptions, []string) error
 
-type FetchSignatureFunc func(name.Reference, ...cosignremote.Option) (name.Tag, error)
+type FetchSignatureFunc func(name.Digest, string, ...cosignremote.Option) (*v1.IndexManifest, error)
 
 type BuilderSigner interface {
 	SignBuilder(context.Context, string, []*corev1.Secret, authn.Keychain) ([]v1alpha2.CosignSignature, error)
@@ -110,12 +112,14 @@ func (s *ImageSigner) sign(ro *cosignoptions.RootOptions, refImage, digest, secr
 		AnnotationOptions: cosignoptions.AnnotationOptions{
 			Annotations: cosignAnnotations,
 		},
-		Upload:     true,
-		Recursive:  false,
-		TlogUpload: false,
+		Upload:          true,
+		Recursive:       false,
+		TlogUpload:      false,
+		NewBundleFormat: true,
 	}
 
 	if err := s.signFunc(
+		context.Background(),
 		ro,
 		ko,
 		signOptions,
@@ -168,11 +172,13 @@ func (s *ImageSigner) SignBuilder(
 			Upload:            true,
 			Recursive:         false,
 			TlogUpload:        false,
+			NewBundleFormat:   true,
 		}
 
 		rootOptions := cosignoptions.RootOptions{Timeout: cosignoptions.DefaultTimeout}
 
 		if err := s.signFunc(
+			ctx,
 			&rootOptions,
 			keyOpts,
 			signOptions,
@@ -185,31 +191,45 @@ func (s *ImageSigner) SignBuilder(
 			return nil, fmt.Errorf("failed to parse reference: %w", err)
 		}
 
+		desc, err := remote.Head(reference, remote.WithAuthFromKeychain(builderKeychain))
+		if err != nil {
+			return nil, fmt.Errorf("failed to resolve image digest: %w", err)
+		}
+		imgDigest := reference.Context().Digest(desc.Digest.String())
+
+		bundleMediaType, err := sgbundle.MediaTypeString("0.3")
+		if err != nil {
+			return nil, fmt.Errorf("failed to generate bundle media type string: %w", err)
+		}
+
 		registryOpts, err := registryOptions.ClientOpts(ctx)
 		if err != nil {
 			return nil, err
 		}
 
-		signatureTag, err := s.fetchSignatureFunc(reference, registryOpts...)
+		referrers, err := s.fetchSignatureFunc(imgDigest, bundleMediaType, registryOpts...)
 		if err != nil {
 			return nil, err
 		}
-
-		image, err := remote.Image(signatureTag, remote.WithAuthFromKeychain(builderKeychain))
-		if err != nil {
-			return nil, err
+		if referrers == nil || len(referrers.Manifests) == 0 {
+			return nil, fmt.Errorf("no signature bundle referrers found for %s", imgDigest)
 		}
 
-		digest, err := image.Digest()
-		if err != nil {
-			return nil, err
+		targetRepo := reference.Context()
+		if cosignRepo, ok := cosignSecret.Annotations[secret.CosignRepositoryAnnotation]; ok && cosignRepo != "" {
+			parsedRepo, err := name.NewRepository(cosignRepo)
+			if err != nil {
+				return nil, fmt.Errorf("failed to parse cosign repository %s: %w", cosignRepo, err)
+			}
+			targetRepo = parsedRepo
 		}
 
+		latest := referrers.Manifests[len(referrers.Manifests)-1]
 		signaturePaths = append(
 			signaturePaths,
 			v1alpha2.CosignSignature{
 				SigningSecret: keyRef,
-				TargetDigest:  signatureTag.Digest(digest.String()).String(),
+				TargetDigest:  targetRepo.Digest(latest.Digest.String()).String(),
 			},
 		)
 
