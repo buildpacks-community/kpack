@@ -158,7 +158,7 @@ func main() {
 
 func signImage(report files.Report, keychain authn.Keychain) error {
 	if hasCosign() {
-		cosignSigner := cosign.NewImageSigner(sign.SignCmd, remote.SignatureTag)
+		cosignSigner := cosign.NewImageSigner(sign.SignCmd, remote.Referrers)
 
 		annotations, err := mapKeyValueArgs(cosignAnnotations)
 		if err != nil {

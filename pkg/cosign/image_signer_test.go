@@ -39,9 +39,8 @@ import (
 	"github.com/pivotal/kpack/pkg/secret"
 )
 
-var fetchSignatureFunc = func(_ name.Reference, options ...ociremote.Option) (name.Tag, error) {
-	tag, _ := name.NewTag("test", nil)
-	return tag, nil
+var fetchSignatureFunc = func(_ name.Digest, _ string, options ...ociremote.Option) (*v1.IndexManifest, error) {
+	return &v1.IndexManifest{}, nil
 }
 
 func TestImageSigner(t *testing.T) {
@@ -483,10 +482,11 @@ func testImageSigner(t *testing.T, when spec.G, it spec.S) {
 			}
 			ko := options.KeyOpts{KeyRef: privKeyPath, PassFunc: passFunc}
 			signOptions := options.SignOptions{
-				Registry:   options.RegistryOptions{},
-				Upload:     true,
-				Recursive:  false,
-				TlogUpload: false,
+				Registry:        options.RegistryOptions{},
+				Upload:          true,
+				Recursive:       false,
+				TlogUpload:      false,
+				NewBundleFormat: true,
 			}
 			err = sign.SignCmd(
 				ctx,
@@ -529,11 +529,13 @@ func testImageSigner(t *testing.T, when spec.G, it spec.S) {
 					signCallCount++
 					return nil
 				},
-				fetchSignatureFunc: func(reference name.Reference, option ...ociremote.Option) (name.Tag, error) {
+				fetchSignatureFunc: func(d name.Digest, artifactType string, option ...ociremote.Option) (*v1.IndexManifest, error) {
 					t.Helper()
 
 					fetchSignatureCallCount++
-					return name.NewTag(fakeImageSignatureTag)
+					return &v1.IndexManifest{
+						Manifests: []v1.Descriptor{{Digest: digest}},
+					}, nil
 				},
 			}
 
@@ -602,11 +604,13 @@ func testImageSigner(t *testing.T, when spec.G, it spec.S) {
 					signCallCount++
 					return nil
 				},
-				fetchSignatureFunc: func(reference name.Reference, option ...ociremote.Option) (name.Tag, error) {
+				fetchSignatureFunc: func(d name.Digest, artifactType string, option ...ociremote.Option) (*v1.IndexManifest, error) {
 					t.Helper()
 
 					fetchSignatureCallCount++
-					return name.NewTag(fakeImageSignatureTag)
+					return &v1.IndexManifest{
+						Manifests: []v1.Descriptor{{Digest: digest}},
+					}, nil
 				},
 			}
 

@@ -47,11 +47,12 @@ func Verify(t *testing.T, keyRef, imageRef string, annotations map[string]interf
 	t.Helper()
 
 	cmd := cosignVerify.VerifyCommand{
-		KeyRef:        keyRef,
-		Annotations:   signature.AnnotationsMap{Annotations: annotations},
-		CheckClaims:   true,
-		HashAlgorithm: crypto.SHA256,
-		IgnoreTlog:    true,
+		KeyRef:          keyRef,
+		Annotations:     signature.AnnotationsMap{Annotations: annotations},
+		CheckClaims:     true,
+		HashAlgorithm:   crypto.SHA256,
+		IgnoreTlog:      true,
+		NewBundleFormat: true,
 	}
 
 	args := []string{imageRef}

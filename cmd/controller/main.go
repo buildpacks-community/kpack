@@ -194,7 +194,7 @@ func main() {
 	builderCreator := &cnb.RemoteBuilderCreator{
 		RegistryClient: &registry.Client{},
 		KpackVersion:   cmd.Identifer,
-		ImageSigner:    cosign.NewImageSigner(sign.SignCmd, ociremote.SignatureTag),
+		ImageSigner:    cosign.NewImageSigner(sign.SignCmd, ociremote.Referrers),
 	}
 
 	podProgressLogger := &buildchange.ProgressLogger{
