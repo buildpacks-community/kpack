@@ -10,8 +10,8 @@ import (
 	"github.com/google/go-containerregistry/pkg/name"
 	"github.com/google/go-containerregistry/pkg/v1/remote"
 	"github.com/pkg/errors"
-	cosignoptions "github.com/sigstore/cosign/v2/cmd/cosign/cli/options"
-	cosignremote "github.com/sigstore/cosign/v2/pkg/oci/remote"
+	cosignoptions "github.com/sigstore/cosign/v3/cmd/cosign/cli/options"
+	cosignremote "github.com/sigstore/cosign/v3/pkg/oci/remote"
 	corev1 "k8s.io/api/core/v1"
 
 	"github.com/pivotal/kpack/pkg/apis/build/v1alpha2"
@@ -23,7 +23,7 @@ const (
 	CosignDockerMediaTypesEnv = "COSIGN_DOCKER_MEDIA_TYPES"
 )
 
-type SignFunc func(*cosignoptions.RootOptions, cosignoptions.KeyOpts, cosignoptions.SignOptions, []string) error
+type SignFunc func(context.Context, *cosignoptions.RootOptions, cosignoptions.KeyOpts, cosignoptions.SignOptions, []string) error
 
 type FetchSignatureFunc func(name.Reference, ...cosignremote.Option) (name.Tag, error)
 
@@ -110,12 +110,14 @@ func (s *ImageSigner) sign(ro *cosignoptions.RootOptions, refImage, digest, secr
 		AnnotationOptions: cosignoptions.AnnotationOptions{
 			Annotations: cosignAnnotations,
 		},
-		Upload:     true,
-		Recursive:  false,
-		TlogUpload: false,
+		Upload:          true,
+		Recursive:       false,
+		TlogUpload:      false,
+		NewBundleFormat: false,
 	}
 
 	if err := s.signFunc(
+		context.Background(),
 		ro,
 		ko,
 		signOptions,
@@ -168,11 +170,13 @@ func (s *ImageSigner) SignBuilder(
 			Upload:            true,
 			Recursive:         false,
 			TlogUpload:        false,
+			NewBundleFormat:   false,
 		}
 
 		rootOptions := cosignoptions.RootOptions{Timeout: cosignoptions.DefaultTimeout}
 
 		if err := s.signFunc(
+			ctx,
 			&rootOptions,
 			keyOpts,
 			signOptions,

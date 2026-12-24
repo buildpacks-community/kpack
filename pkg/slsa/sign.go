@@ -16,8 +16,8 @@ import (
 	intoto "github.com/in-toto/in-toto-golang/in_toto"
 	slsav1 "github.com/in-toto/in-toto-golang/in_toto/slsa_provenance/v1"
 	"github.com/secure-systems-lab/go-securesystemslib/dsse"
-	cosignremote "github.com/sigstore/cosign/v2/pkg/oci/remote"
-	cosignstatic "github.com/sigstore/cosign/v2/pkg/oci/static"
+	cosignremote "github.com/sigstore/cosign/v3/pkg/oci/remote"
+	cosignstatic "github.com/sigstore/cosign/v3/pkg/oci/static"
 )
 
 type Signer = dsse.Signer
