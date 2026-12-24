@@ -8,10 +8,10 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
-	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 	"testing"
@@ -25,12 +25,14 @@ import (
 	slsacommon "github.com/in-toto/in-toto-golang/in_toto/slsa_provenance/common"
 	slsav1 "github.com/in-toto/in-toto-golang/in_toto/slsa_provenance/v1"
 	"github.com/sclevine/spec"
-	"github.com/secure-systems-lab/go-securesystemslib/dsse"
 	"github.com/sigstore/cosign/v3/cmd/cosign/cli/options"
 	"github.com/sigstore/cosign/v3/cmd/cosign/cli/verify"
 	cosignremote "github.com/sigstore/cosign/v3/pkg/oci/remote"
+	protobundle "github.com/sigstore/protobuf-specs/gen/pb-go/bundle/v1"
+	sgbundle "github.com/sigstore/sigstore-go/pkg/bundle"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/encoding/protojson"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -539,9 +541,10 @@ func testSlsaBuild(t *testing.T, when spec.G, it spec.S) {
 	when("there are signing keys", func() {
 		verifyViaCosignCLI := func(digest, secretRef string) {
 			cmd := verify.VerifyAttestationCommand{
-				IgnoreTlog:    true,
-				KeyRef:        secretRef,
-				PredicateType: options.PredicateSLSA1,
+				IgnoreTlog:      true,
+				KeyRef:          secretRef,
+				PredicateType:   options.PredicateSLSA1,
+				NewBundleFormat: true,
 			}
 			err := cmd.Exec(ctx, []string{digest})
 			require.NoError(t, err, "Result differs from `cosign verify-attestation`")
@@ -661,27 +664,33 @@ type statement struct {
 }
 
 func parseSLSAProvenance(t *testing.T, img v1.Image) statement {
+	bundleMediaType, err := sgbundle.MediaTypeString("0.3")
+	require.NoError(t, err)
+
 	layers, err := img.Layers()
 	require.NoError(t, err)
 	require.Len(t, layers, 1, "attestation images must have exactly 1 layer")
 
 	mt, err := layers[0].MediaType()
 	require.NoError(t, err)
-	require.Equal(t, types.MediaType("application/vnd.dsse.envelope.v1+json"), mt)
+	require.Equal(t, types.MediaType(bundleMediaType), mt)
 
 	reader, err := layers[0].Uncompressed()
 	require.NoError(t, err)
+	defer reader.Close()
 
-	var envelope dsse.Envelope
-	require.NoError(t, json.NewDecoder(reader).Decode(&envelope))
-
-	require.Equal(t, "application/vnd.in-toto+json", envelope.PayloadType)
-
-	payloadBytes, err := base64.StdEncoding.DecodeString(envelope.Payload)
+	bundleBytes, err := io.ReadAll(reader)
 	require.NoError(t, err)
 
+	var pbBundle protobundle.Bundle
+	require.NoError(t, protojson.Unmarshal(bundleBytes, &pbBundle))
+
+	envelope := pbBundle.GetDsseEnvelope()
+	require.NotNil(t, envelope, "expected dsse envelope in sigstore bundle")
+	require.Equal(t, "application/vnd.in-toto+json", envelope.PayloadType)
+
 	var stmt statement
-	require.NoError(t, json.Unmarshal(payloadBytes, &stmt))
+	require.NoError(t, json.Unmarshal(envelope.Payload, &stmt))
 	return stmt
 }
 
@@ -698,10 +707,16 @@ func verifySLSAProvenance(t *testing.T, digest string, image *buildapi.Image, si
 	appDigest, err := appImg.Digest()
 	require.NoError(t, err)
 
-	attTag, err := cosignremote.AttestationTag(ref)
+	bundleMediaType, err := sgbundle.MediaTypeString("0.3")
 	require.NoError(t, err)
 
-	attImg, err := remote.Image(attTag, remote.WithAuth(auth))
+	imgDigest := ref.Context().Digest(appDigest.String())
+	referrers, err := cosignremote.Referrers(imgDigest, bundleMediaType, cosignremote.WithRemoteOptions(remote.WithAuth(auth)))
+	require.NoError(t, err)
+	require.NotEmpty(t, referrers.Manifests, "expected attestation bundle referrer for %s", imgDigest)
+
+	attRef := ref.Context().Digest(referrers.Manifests[len(referrers.Manifests)-1].Digest.String())
+	attImg, err := remote.Image(attRef, remote.WithAuth(auth))
 	require.NoError(t, err)
 
 	stmt := parseSLSAProvenance(t, attImg)

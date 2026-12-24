@@ -20,6 +20,7 @@ import (
 
 	"github.com/google/go-containerregistry/pkg/name"
 	"github.com/google/go-containerregistry/pkg/registry"
+	"github.com/google/go-containerregistry/pkg/v1/random"
 	"github.com/google/go-containerregistry/pkg/v1/remote"
 	intoto "github.com/in-toto/in-toto-golang/in_toto"
 	slsacommon "github.com/in-toto/in-toto-golang/in_toto/slsa_provenance/common"
@@ -30,6 +31,8 @@ import (
 	"github.com/sigstore/cosign/v3/cmd/cosign/cli/options"
 	"github.com/sigstore/cosign/v3/cmd/cosign/cli/verify"
 	"github.com/sigstore/cosign/v3/pkg/cosign"
+	ociremote "github.com/sigstore/cosign/v3/pkg/oci/remote"
+	sgbundle "github.com/sigstore/sigstore-go/pkg/bundle"
 	"github.com/stretchr/testify/require"
 )
 
@@ -247,7 +250,7 @@ MC4CAQAwBQYDK2VwBCIEIATRP4Od4Mta/KjTO7c99nfGL/PCUn9Grn7mnXCiIXuW
 			server     *httptest.Server
 			sinkLogger = log.New(io.Discard, "", 0)
 
-			repo, digest, attTag    string
+			repo, digest            string
 			privKeyFile, pubKeyFile string
 			predicateFile           string
 		)
@@ -256,13 +259,20 @@ MC4CAQAwBQYDK2VwBCIEIATRP4Od4Mta/KjTO7c99nfGL/PCUn9Grn7mnXCiIXuW
 			server = httptest.NewServer(registry.New(registry.Logger(sinkLogger)))
 
 			repo = fmt.Sprintf("%v/some-image", strings.TrimPrefix(server.URL, "http://"))
-			digest = fmt.Sprintf("%v@sha256:2074f12a86b413824be18bf6471e7b6b9c13bce83832fe18efc635591d9cb1d3", repo)
-			attTag = fmt.Sprintf("%v:sha256-2074f12a86b413824be18bf6471e7b6b9c13bce83832fe18efc635591d9cb1d3.att", repo)
+			img, err := random.Image(512, 1)
+			require.NoError(t, err)
+			imgRef, err := name.ParseReference(repo)
+			require.NoError(t, err)
+			require.NoError(t, remote.Write(imgRef, img))
+			imgHash, err := img.Digest()
+			require.NoError(t, err)
+
+			digest = fmt.Sprintf("%v@%v", repo, imgHash.String())
 
 			statement.Subject = []intoto.Subject{{
 				Name: repo,
 				Digest: slsacommon.DigestSet{
-					"sha256": "2074f12a86b413824be18bf6471e7b6b9c13bce83832fe18efc635591d9cb1d3",
+					imgHash.Algorithm: imgHash.Hex,
 				},
 			}}
 
@@ -280,10 +290,10 @@ MC4CAQAwBQYDK2VwBCIEIATRP4Od4Mta/KjTO7c99nfGL/PCUn9Grn7mnXCiIXuW
 			predicateFile = f.Name()
 		})
 
-		it("generates the same image tag", func() {
+		it("generates a verifiable attestation bundle", func() {
 			// attest image via cosign
 			cmd := attest.AttestCommand{
-				KeyOpts:        options.KeyOpts{KeyRef: privKeyFile},
+				KeyOpts:        options.KeyOpts{KeyRef: privKeyFile, NewBundleFormat: true},
 				TlogUpload:     false,
 				PredicateType:  options.PredicateSLSA1,
 				PredicatePath:  predicateFile,
@@ -292,31 +302,49 @@ MC4CAQAwBQYDK2VwBCIEIATRP4Od4Mta/KjTO7c99nfGL/PCUn9Grn7mnXCiIXuW
 			err := cmd.Exec(ctx, digest)
 			require.NoError(t, err)
 
-			ref1, err := name.ParseReference(attTag)
-			require.NoError(t, err)
-			img1, err := remote.Image(ref1)
+			bundleMediaType, err := sgbundle.MediaTypeString("0.3")
 			require.NoError(t, err)
 
-			// delete image so we can reuse the same digest w/o appending signatures
-			err = remote.Delete(ref1)
+			digestRef, err := name.NewDigest(digest)
 			require.NoError(t, err)
+
+			referrers, err := ociremote.Referrers(digestRef, bundleMediaType)
+			require.NoError(t, err)
+			require.NotEmpty(t, referrers.Manifests)
+			cosignRef := digestRef.Context().Digest(referrers.Manifests[0].Digest.String())
+			img1, err := remote.Image(cosignRef)
+			require.NoError(t, err)
+
+			// use a fresh image digest for our implementation since ggcr's in-memory registry
+			// leaves stale entries in the referrers index after deleting a referrer manifest
+			img2Subject, err := random.Image(512, 1)
+			require.NoError(t, err)
+			img2Ref, err := name.ParseReference(repo)
+			require.NoError(t, err)
+			require.NoError(t, remote.Write(img2Ref, img2Subject))
+			img2Hash, err := img2Subject.Digest()
+			require.NoError(t, err)
+			digest2 := fmt.Sprintf("%v@%v", repo, img2Hash.String())
 
 			// attest image via our implementation
 			signer := loadCosignSigner(t, privKeyFile)
 			payload, err := attester.Sign(ctx, statement, signer)
 			require.NoError(t, err)
-			img2, _, err := attester.Write(ctx, digest, payload, nil)
+			img2, _, err := attester.Write(ctx, digest2, payload, nil)
 			require.NoError(t, err)
 
-			// assert attestation images are the same
-			// note that because cryptographic signings aren't deterministic (a random k is generated each
-			// time), we can't assert on digest or contents
-			size1, err := img1.Size()
+			// Verify both produce a single v0.3 Sigstore bundle layer
+			layers1, err := img1.Layers()
 			require.NoError(t, err)
-			size2, err := img2.Size()
+			require.Len(t, layers1, 1)
+			layers2, err := img2.Layers()
 			require.NoError(t, err)
-
-			require.Equal(t, size1, size2)
+			require.Len(t, layers2, 1)
+			mt1, err := layers1[0].MediaType()
+			require.NoError(t, err)
+			mt2, err := layers2[0].MediaType()
+			require.NoError(t, err)
+			require.Equal(t, mt1, mt2)
 		})
 
 		it("is verifiable by cosign", func() {
@@ -327,11 +355,12 @@ MC4CAQAwBQYDK2VwBCIEIATRP4Od4Mta/KjTO7c99nfGL/PCUn9Grn7mnXCiIXuW
 			_, _, err = attester.Write(ctx, digest, payload, nil)
 			require.NoError(t, err)
 
-			// attest image via cosign
+			// verify image via cosign
 			cmd := verify.VerifyAttestationCommand{
-				IgnoreTlog:    true,
-				KeyRef:        pubKeyFile,
-				PredicateType: options.PredicateSLSA1,
+				IgnoreTlog:      true,
+				KeyRef:          pubKeyFile,
+				PredicateType:   options.PredicateSLSA1,
+				NewBundleFormat: true,
 			}
 			err = cmd.Exec(ctx, []string{digest})
 			require.NoError(t, err, "Result differs from `cosign verify-attestation`")
