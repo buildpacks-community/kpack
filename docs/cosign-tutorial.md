@@ -8,7 +8,7 @@ This tutorial will walk through creating a kpack [image](image.md) resource to b
     > Follow these docs to [install and setup kpack](install.md)
 
 2. Cosign
-    > Follow the official docs to [install cosign](https://docs.sigstore.dev/cosign/installation/)
+    > Follow the official docs to [install cosign](https://docs.sigstore.dev/cosign/system_config/installation/)
 
 3. A kpack Builder or ClusterBuilder and Image resource configured.
 
