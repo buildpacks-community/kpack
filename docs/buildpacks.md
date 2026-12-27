@@ -101,4 +101,4 @@ The most commonly used buildpackages are [paketo buildpacks](https://paketo.io/)
 
 To create your own buildpackage with custom buildpacks follow the instructions
 on creating them and packaging them using the [pack
-cli](https://buildpacks.io/docs/buildpack-author-guide/).
+cli](https://buildpacks.io/docs/for-buildpack-authors/).
