@@ -30,7 +30,7 @@ import (
 )
 
 type Interface interface {
-	Discovery() discovery.DiscoveryInterface
+	Discovery() discovery.DiscoveryInterfaces
 	KpackV1alpha1() kpackv1alpha1.KpackV1alpha1Interface
 	KpackV1alpha2() kpackv1alpha2.KpackV1alpha2Interface
 }
@@ -53,7 +53,7 @@ func (c *Clientset) KpackV1alpha2() kpackv1alpha2.KpackV1alpha2Interface {
 }
 
 // Discovery retrieves the DiscoveryClient
-func (c *Clientset) Discovery() discovery.DiscoveryInterface {
+func (c *Clientset) Discovery() discovery.DiscoveryInterfaces {
 	if c == nil {
 		return nil
 	}

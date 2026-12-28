@@ -28,16 +28,45 @@ import (
 	buildv1alpha2 "github.com/pivotal/kpack/pkg/client/listers/build/v1alpha2"
 	v1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	runtime "k8s.io/apimachinery/pkg/runtime"
+	schema "k8s.io/apimachinery/pkg/runtime/schema"
 	watch "k8s.io/apimachinery/pkg/watch"
 	cache "k8s.io/client-go/tools/cache"
 )
 
 // ClusterLifecycleInformer provides access to a shared informer and lister for
-// ClusterLifecycles.
+// ClusterLifecycles. Prefer using the type-safe variant (see [TypedClusterLifecycleInformer]).
 type ClusterLifecycleInformer interface {
 	Informer() cache.SharedIndexInformer
 	Lister() buildv1alpha2.ClusterLifecycleLister
 }
+
+// TypedClusterLifecycleInformer provides access to a shared informer and lister for
+// ClusterLifecycles, including the type-safe TypedInformer variant.
+// It is a superset of ClusterLifecycleInformer.
+type TypedClusterLifecycleInformer interface {
+	Informer() cache.SharedIndexInformer
+	TypedInformer() ClusterLifecycleIndexInformer
+	Lister() buildv1alpha2.ClusterLifecycleLister
+}
+
+// ClusterLifecycleIndexInformer is a wrapper around the underlying [cache.SharedIndexInformer]
+// with type-safe variants of several methods.
+type ClusterLifecycleIndexInformer cache.TypedSharedIndexInformer[*apisbuildv1alpha2.ClusterLifecycle]
+
+// ClusterLifecycleHandlerFuncs is a specialization of [cache.TypedResourceEventHandlerFuncs] for ClusterLifecycle.
+type ClusterLifecycleHandlerFuncs = cache.TypedResourceEventHandlerFuncs[*apisbuildv1alpha2.ClusterLifecycle]
+
+// ClusterLifecycleDetailedHandlerFuncs is a specialization of [cache.TypedResourceEventHandlerDetailedFuncs] for ClusterLifecycle.
+type ClusterLifecycleDetailedHandlerFuncs = cache.TypedResourceEventHandlerDetailedFuncs[*apisbuildv1alpha2.ClusterLifecycle]
+
+// ClusterLifecycleFilteringHandler is a specialization of [cache.TypedFilteringResourceEventHandler] for ClusterLifecycle.
+type ClusterLifecycleFilteringHandler = cache.TypedFilteringResourceEventHandler[*apisbuildv1alpha2.ClusterLifecycle]
+
+// ClusterLifecycleIndexers is a specialization of [cache.TypedIndexers] for ClusterLifecycle.
+type ClusterLifecycleIndexers = cache.TypedIndexers[*apisbuildv1alpha2.ClusterLifecycle]
+
+// DeletedClusterLifecycle is a specialization of [cache.DeletedObject] for ClusterLifecycle.
+type DeletedClusterLifecycle = cache.DeletedObject[*apisbuildv1alpha2.ClusterLifecycle]
 
 type clusterLifecycleInformer struct {
 	factory          internalinterfaces.SharedInformerFactory
@@ -47,55 +76,132 @@ type clusterLifecycleInformer struct {
 // NewClusterLifecycleInformer constructs a new informer for ClusterLifecycle type.
 // Always prefer using an informer factory to get a shared informer instead of getting an independent
 // one. This reduces memory footprint and number of connections to the server.
+// If you really need an independent one, prefer using the type-safe variant (see [NewTypedClusterLifecycleInformer]).
 func NewClusterLifecycleInformer(client versioned.Interface, resyncPeriod time.Duration, indexers cache.Indexers) cache.SharedIndexInformer {
-	return NewFilteredClusterLifecycleInformer(client, resyncPeriod, indexers, nil)
+	return NewClusterLifecycleInformerWithOptions(client, internalinterfaces.InformerOptions{ResyncPeriod: resyncPeriod, Indexers: indexers})
+}
+
+// NewTypedClusterLifecycleInformer constructs a new informer for ClusterLifecycle type.
+// Always prefer using an informer factory to get a shared informer instead of getting an independent
+// one. This reduces memory footprint and number of connections to the server.
+func NewTypedClusterLifecycleInformer(client versioned.Interface, resyncPeriod time.Duration, indexers ClusterLifecycleIndexers) ClusterLifecycleIndexInformer {
+	return NewTypedClusterLifecycleInformerWithOptions(client, internalinterfaces.InformerOptions{ResyncPeriod: resyncPeriod, Indexers: cache.TypedIndexersToIndexers(indexers)})
 }
 
 // NewFilteredClusterLifecycleInformer constructs a new informer for ClusterLifecycle type.
 // Always prefer using an informer factory to get a shared informer instead of getting an independent
 // one. This reduces memory footprint and number of connections to the server.
+// If you really need an independent one, prefer using the type-safe variant (see [NewTypedFilteredClusterLifecycleInformer]).
 func NewFilteredClusterLifecycleInformer(client versioned.Interface, resyncPeriod time.Duration, indexers cache.Indexers, tweakListOptions internalinterfaces.TweakListOptionsFunc) cache.SharedIndexInformer {
-	return cache.NewSharedIndexInformer(
-		&cache.ListWatch{
-			ListFunc: func(options v1.ListOptions) (runtime.Object, error) {
+	return NewTypedClusterLifecycleInformerWithOptions(client, internalinterfaces.InformerOptions{ResyncPeriod: resyncPeriod, Indexers: indexers, TweakListOptions: tweakListOptions})
+}
+
+// NewTypedFilteredClusterLifecycleInformer constructs a new informer for ClusterLifecycle type.
+// Always prefer using an informer factory to get a shared informer instead of getting an independent
+// one. This reduces memory footprint and number of connections to the server.
+func NewTypedFilteredClusterLifecycleInformer(client versioned.Interface, resyncPeriod time.Duration, indexers ClusterLifecycleIndexers, tweakListOptions internalinterfaces.TweakListOptionsFunc) ClusterLifecycleIndexInformer {
+	return NewTypedClusterLifecycleInformerWithOptions(client, internalinterfaces.InformerOptions{ResyncPeriod: resyncPeriod, Indexers: cache.TypedIndexersToIndexers(indexers), TweakListOptions: tweakListOptions})
+}
+
+// NewClusterLifecycleInformerWithOptions constructs a new informer for ClusterLifecycle type with additional options.
+// Always prefer using an informer factory to get a shared informer instead of getting an independent
+// one. This reduces memory footprint and number of connections to the server.
+// If you really need an independent one, prefer using the type-safe variant (see [NewTypedClusterLifecycleInformerWithOptions]).
+func NewClusterLifecycleInformerWithOptions(client versioned.Interface, options internalinterfaces.InformerOptions) cache.SharedIndexInformer {
+	return NewTypedClusterLifecycleInformerWithOptions(client, options)
+}
+
+// NewTypedClusterLifecycleInformerWithOptions constructs a new informer for ClusterLifecycle type with additional options.
+// Always prefer using an informer factory to get a shared informer instead of getting an independent
+// one. This reduces memory footprint and number of connections to the server.
+func NewTypedClusterLifecycleInformerWithOptions(client versioned.Interface, options internalinterfaces.InformerOptions) ClusterLifecycleIndexInformer {
+	gvr := schema.GroupVersionResource{Group: "kpack.io", Version: "v1alpha2", Resource: "clusterlifecycles"}
+	identifier := options.InformerName.WithResource(gvr)
+	tweakListOptions := options.TweakListOptions
+	return cache.NewTypedSharedIndexInformer[*apisbuildv1alpha2.ClusterLifecycle](cache.NewSharedIndexInformerWithOptions(
+		cache.ToListWatcherWithWatchListSemantics(&cache.ListWatch{
+			ListFunc: func(opts v1.ListOptions) (runtime.Object, error) {
 				if tweakListOptions != nil {
-					tweakListOptions(&options)
+					tweakListOptions(&opts)
 				}
-				return client.KpackV1alpha2().ClusterLifecycles().List(context.Background(), options)
+				return client.KpackV1alpha2().ClusterLifecycles().List(context.Background(), opts)
 			},
-			WatchFunc: func(options v1.ListOptions) (watch.Interface, error) {
+			WatchFunc: func(opts v1.ListOptions) (watch.Interface, error) {
 				if tweakListOptions != nil {
-					tweakListOptions(&options)
+					tweakListOptions(&opts)
 				}
-				return client.KpackV1alpha2().ClusterLifecycles().Watch(context.Background(), options)
+				return client.KpackV1alpha2().ClusterLifecycles().Watch(context.Background(), opts)
 			},
-			ListWithContextFunc: func(ctx context.Context, options v1.ListOptions) (runtime.Object, error) {
+			ListWithContextFunc: func(ctx context.Context, opts v1.ListOptions) (runtime.Object, error) {
 				if tweakListOptions != nil {
-					tweakListOptions(&options)
+					tweakListOptions(&opts)
 				}
-				return client.KpackV1alpha2().ClusterLifecycles().List(ctx, options)
+				return client.KpackV1alpha2().ClusterLifecycles().List(ctx, opts)
 			},
-			WatchFuncWithContext: func(ctx context.Context, options v1.ListOptions) (watch.Interface, error) {
+			WatchFuncWithContext: func(ctx context.Context, opts v1.ListOptions) (watch.Interface, error) {
 				if tweakListOptions != nil {
-					tweakListOptions(&options)
+					tweakListOptions(&opts)
 				}
-				return client.KpackV1alpha2().ClusterLifecycles().Watch(ctx, options)
+				return client.KpackV1alpha2().ClusterLifecycles().Watch(ctx, opts)
 			},
-		},
+		}, client),
 		&apisbuildv1alpha2.ClusterLifecycle{},
-		resyncPeriod,
-		indexers,
-	)
+		cache.SharedIndexInformerOptions{
+			ResyncPeriod: options.ResyncPeriod,
+			Indexers:     options.Indexers,
+			Identifier:   identifier,
+		},
+	))
 }
 
 func (f *clusterLifecycleInformer) defaultInformer(client versioned.Interface, resyncPeriod time.Duration) cache.SharedIndexInformer {
-	return NewFilteredClusterLifecycleInformer(client, resyncPeriod, cache.Indexers{cache.NamespaceIndex: cache.MetaNamespaceIndexFunc}, f.tweakListOptions)
+	return NewTypedClusterLifecycleInformerWithOptions(client, internalinterfaces.InformerOptions{ResyncPeriod: resyncPeriod, Indexers: cache.Indexers{cache.NamespaceIndex: cache.MetaNamespaceIndexFunc}, InformerName: f.factory.InformerName(), TweakListOptions: f.tweakListOptions})
 }
 
 func (f *clusterLifecycleInformer) Informer() cache.SharedIndexInformer {
-	return f.factory.InformerFor(&apisbuildv1alpha2.ClusterLifecycle{}, f.defaultInformer)
+	return f.TypedInformer()
+}
+
+func (f *clusterLifecycleInformer) TypedInformer() ClusterLifecycleIndexInformer {
+	return cache.NewTypedSharedIndexInformer[*apisbuildv1alpha2.ClusterLifecycle](f.factory.InformerFor(&apisbuildv1alpha2.ClusterLifecycle{}, f.defaultInformer))
 }
 
 func (f *clusterLifecycleInformer) Lister() buildv1alpha2.ClusterLifecycleLister {
 	return buildv1alpha2.NewClusterLifecycleLister(f.Informer().GetIndexer())
+}
+
+// ToTypedClusterLifecycleInformer converts an untyped informer into a TypedClusterLifecycleInformer.
+//
+// WARNING: this conversion is only safe if the informer handles objects of type
+// *ClusterLifecycle. If that is not the case, calling type-safe methods of the returned
+// TypedClusterLifecycleInformer leads to runtime panics. A safer alternative is to pass
+// around a TypedClusterLifecycleInformer instances that was obtained from a
+// SharedInformerFactory.
+func ToTypedClusterLifecycleInformer(informer ClusterLifecycleInformer) TypedClusterLifecycleInformer {
+	if informer, ok := informer.(TypedClusterLifecycleInformer); ok {
+		return informer
+	}
+	return &clusterLifecycleTypedInformerAdapter{informer}
+}
+
+type clusterLifecycleTypedInformerAdapter struct {
+	ClusterLifecycleInformer
+}
+
+func (a *clusterLifecycleTypedInformerAdapter) TypedInformer() ClusterLifecycleIndexInformer {
+	return cache.NewTypedSharedIndexInformer[*apisbuildv1alpha2.ClusterLifecycle](a.Informer())
+}
+
+// ToClusterLifecycleIndexInformer converts an untyped informer into a ClusterLifecycleIndexInformer.
+//
+// WARNING: this conversion is only safe if the informer handles objects of type
+// *ClusterLifecycle. If that is not the case, calling type-safe methods of the returned
+// ClusterLifecycleIndexInformer leads to runtime panics. A safer alternative is to pass
+// around a ClusterLifecycleIndexInformer instances that was obtained from a
+// SharedInformerFactory.
+func ToClusterLifecycleIndexInformer(informer cache.SharedIndexInformer) ClusterLifecycleIndexInformer {
+	if informer, ok := informer.(ClusterLifecycleIndexInformer); ok {
+		return informer
+	}
+	return cache.NewTypedSharedIndexInformer[*apisbuildv1alpha2.ClusterLifecycle](informer)
 }

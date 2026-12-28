@@ -148,8 +148,9 @@ func (w *imageWaiter) buildWatchUntil(ctx context.Context, namespace, buildName 
 	if err != nil {
 		return nil, err
 	}
+	wb := &watchOneBuild{context: ctx, kpackClient: w.KpackClient, namespace: namespace, buildName: buildName}
 	event, err := watchTools.UntilWithSync(ctx,
-		&watchOneBuild{context: ctx, kpackClient: w.KpackClient, namespace: namespace, buildName: buildName},
+		cache.ToListWatcherWithWatchListSemantics(&cache.ListWatch{ListFunc: wb.List, WatchFunc: wb.Watch}, w.KpackClient),
 		&v1alpha1.Build{},
 		func(store cache.Store) (bool, error) {
 			return condition(watch.Event{Object: build})

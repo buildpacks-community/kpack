@@ -28,16 +28,45 @@ import (
 	buildv1alpha1 "github.com/pivotal/kpack/pkg/client/listers/build/v1alpha1"
 	v1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	runtime "k8s.io/apimachinery/pkg/runtime"
+	schema "k8s.io/apimachinery/pkg/runtime/schema"
 	watch "k8s.io/apimachinery/pkg/watch"
 	cache "k8s.io/client-go/tools/cache"
 )
 
 // SourceResolverInformer provides access to a shared informer and lister for
-// SourceResolvers.
+// SourceResolvers. Prefer using the type-safe variant (see [TypedSourceResolverInformer]).
 type SourceResolverInformer interface {
 	Informer() cache.SharedIndexInformer
 	Lister() buildv1alpha1.SourceResolverLister
 }
+
+// TypedSourceResolverInformer provides access to a shared informer and lister for
+// SourceResolvers, including the type-safe TypedInformer variant.
+// It is a superset of SourceResolverInformer.
+type TypedSourceResolverInformer interface {
+	Informer() cache.SharedIndexInformer
+	TypedInformer() SourceResolverIndexInformer
+	Lister() buildv1alpha1.SourceResolverLister
+}
+
+// SourceResolverIndexInformer is a wrapper around the underlying [cache.SharedIndexInformer]
+// with type-safe variants of several methods.
+type SourceResolverIndexInformer cache.TypedSharedIndexInformer[*apisbuildv1alpha1.SourceResolver]
+
+// SourceResolverHandlerFuncs is a specialization of [cache.TypedResourceEventHandlerFuncs] for SourceResolver.
+type SourceResolverHandlerFuncs = cache.TypedResourceEventHandlerFuncs[*apisbuildv1alpha1.SourceResolver]
+
+// SourceResolverDetailedHandlerFuncs is a specialization of [cache.TypedResourceEventHandlerDetailedFuncs] for SourceResolver.
+type SourceResolverDetailedHandlerFuncs = cache.TypedResourceEventHandlerDetailedFuncs[*apisbuildv1alpha1.SourceResolver]
+
+// SourceResolverFilteringHandler is a specialization of [cache.TypedFilteringResourceEventHandler] for SourceResolver.
+type SourceResolverFilteringHandler = cache.TypedFilteringResourceEventHandler[*apisbuildv1alpha1.SourceResolver]
+
+// SourceResolverIndexers is a specialization of [cache.TypedIndexers] for SourceResolver.
+type SourceResolverIndexers = cache.TypedIndexers[*apisbuildv1alpha1.SourceResolver]
+
+// DeletedSourceResolver is a specialization of [cache.DeletedObject] for SourceResolver.
+type DeletedSourceResolver = cache.DeletedObject[*apisbuildv1alpha1.SourceResolver]
 
 type sourceResolverInformer struct {
 	factory          internalinterfaces.SharedInformerFactory
@@ -48,55 +77,132 @@ type sourceResolverInformer struct {
 // NewSourceResolverInformer constructs a new informer for SourceResolver type.
 // Always prefer using an informer factory to get a shared informer instead of getting an independent
 // one. This reduces memory footprint and number of connections to the server.
+// If you really need an independent one, prefer using the type-safe variant (see [NewTypedSourceResolverInformer]).
 func NewSourceResolverInformer(client versioned.Interface, namespace string, resyncPeriod time.Duration, indexers cache.Indexers) cache.SharedIndexInformer {
-	return NewFilteredSourceResolverInformer(client, namespace, resyncPeriod, indexers, nil)
+	return NewSourceResolverInformerWithOptions(client, namespace, internalinterfaces.InformerOptions{ResyncPeriod: resyncPeriod, Indexers: indexers})
+}
+
+// NewTypedSourceResolverInformer constructs a new informer for SourceResolver type.
+// Always prefer using an informer factory to get a shared informer instead of getting an independent
+// one. This reduces memory footprint and number of connections to the server.
+func NewTypedSourceResolverInformer(client versioned.Interface, namespace string, resyncPeriod time.Duration, indexers SourceResolverIndexers) SourceResolverIndexInformer {
+	return NewTypedSourceResolverInformerWithOptions(client, namespace, internalinterfaces.InformerOptions{ResyncPeriod: resyncPeriod, Indexers: cache.TypedIndexersToIndexers(indexers)})
 }
 
 // NewFilteredSourceResolverInformer constructs a new informer for SourceResolver type.
 // Always prefer using an informer factory to get a shared informer instead of getting an independent
 // one. This reduces memory footprint and number of connections to the server.
+// If you really need an independent one, prefer using the type-safe variant (see [NewTypedFilteredSourceResolverInformer]).
 func NewFilteredSourceResolverInformer(client versioned.Interface, namespace string, resyncPeriod time.Duration, indexers cache.Indexers, tweakListOptions internalinterfaces.TweakListOptionsFunc) cache.SharedIndexInformer {
-	return cache.NewSharedIndexInformer(
-		&cache.ListWatch{
-			ListFunc: func(options v1.ListOptions) (runtime.Object, error) {
+	return NewTypedSourceResolverInformerWithOptions(client, namespace, internalinterfaces.InformerOptions{ResyncPeriod: resyncPeriod, Indexers: indexers, TweakListOptions: tweakListOptions})
+}
+
+// NewTypedFilteredSourceResolverInformer constructs a new informer for SourceResolver type.
+// Always prefer using an informer factory to get a shared informer instead of getting an independent
+// one. This reduces memory footprint and number of connections to the server.
+func NewTypedFilteredSourceResolverInformer(client versioned.Interface, namespace string, resyncPeriod time.Duration, indexers SourceResolverIndexers, tweakListOptions internalinterfaces.TweakListOptionsFunc) SourceResolverIndexInformer {
+	return NewTypedSourceResolverInformerWithOptions(client, namespace, internalinterfaces.InformerOptions{ResyncPeriod: resyncPeriod, Indexers: cache.TypedIndexersToIndexers(indexers), TweakListOptions: tweakListOptions})
+}
+
+// NewSourceResolverInformerWithOptions constructs a new informer for SourceResolver type with additional options.
+// Always prefer using an informer factory to get a shared informer instead of getting an independent
+// one. This reduces memory footprint and number of connections to the server.
+// If you really need an independent one, prefer using the type-safe variant (see [NewTypedSourceResolverInformerWithOptions]).
+func NewSourceResolverInformerWithOptions(client versioned.Interface, namespace string, options internalinterfaces.InformerOptions) cache.SharedIndexInformer {
+	return NewTypedSourceResolverInformerWithOptions(client, namespace, options)
+}
+
+// NewTypedSourceResolverInformerWithOptions constructs a new informer for SourceResolver type with additional options.
+// Always prefer using an informer factory to get a shared informer instead of getting an independent
+// one. This reduces memory footprint and number of connections to the server.
+func NewTypedSourceResolverInformerWithOptions(client versioned.Interface, namespace string, options internalinterfaces.InformerOptions) SourceResolverIndexInformer {
+	gvr := schema.GroupVersionResource{Group: "kpack.io", Version: "v1alpha1", Resource: "sourceresolvers"}
+	identifier := options.InformerName.WithResource(gvr)
+	tweakListOptions := options.TweakListOptions
+	return cache.NewTypedSharedIndexInformer[*apisbuildv1alpha1.SourceResolver](cache.NewSharedIndexInformerWithOptions(
+		cache.ToListWatcherWithWatchListSemantics(&cache.ListWatch{
+			ListFunc: func(opts v1.ListOptions) (runtime.Object, error) {
 				if tweakListOptions != nil {
-					tweakListOptions(&options)
+					tweakListOptions(&opts)
 				}
-				return client.KpackV1alpha1().SourceResolvers(namespace).List(context.Background(), options)
+				return client.KpackV1alpha1().SourceResolvers(namespace).List(context.Background(), opts)
 			},
-			WatchFunc: func(options v1.ListOptions) (watch.Interface, error) {
+			WatchFunc: func(opts v1.ListOptions) (watch.Interface, error) {
 				if tweakListOptions != nil {
-					tweakListOptions(&options)
+					tweakListOptions(&opts)
 				}
-				return client.KpackV1alpha1().SourceResolvers(namespace).Watch(context.Background(), options)
+				return client.KpackV1alpha1().SourceResolvers(namespace).Watch(context.Background(), opts)
 			},
-			ListWithContextFunc: func(ctx context.Context, options v1.ListOptions) (runtime.Object, error) {
+			ListWithContextFunc: func(ctx context.Context, opts v1.ListOptions) (runtime.Object, error) {
 				if tweakListOptions != nil {
-					tweakListOptions(&options)
+					tweakListOptions(&opts)
 				}
-				return client.KpackV1alpha1().SourceResolvers(namespace).List(ctx, options)
+				return client.KpackV1alpha1().SourceResolvers(namespace).List(ctx, opts)
 			},
-			WatchFuncWithContext: func(ctx context.Context, options v1.ListOptions) (watch.Interface, error) {
+			WatchFuncWithContext: func(ctx context.Context, opts v1.ListOptions) (watch.Interface, error) {
 				if tweakListOptions != nil {
-					tweakListOptions(&options)
+					tweakListOptions(&opts)
 				}
-				return client.KpackV1alpha1().SourceResolvers(namespace).Watch(ctx, options)
+				return client.KpackV1alpha1().SourceResolvers(namespace).Watch(ctx, opts)
 			},
-		},
+		}, client),
 		&apisbuildv1alpha1.SourceResolver{},
-		resyncPeriod,
-		indexers,
-	)
+		cache.SharedIndexInformerOptions{
+			ResyncPeriod: options.ResyncPeriod,
+			Indexers:     options.Indexers,
+			Identifier:   identifier,
+		},
+	))
 }
 
 func (f *sourceResolverInformer) defaultInformer(client versioned.Interface, resyncPeriod time.Duration) cache.SharedIndexInformer {
-	return NewFilteredSourceResolverInformer(client, f.namespace, resyncPeriod, cache.Indexers{cache.NamespaceIndex: cache.MetaNamespaceIndexFunc}, f.tweakListOptions)
+	return NewTypedSourceResolverInformerWithOptions(client, f.namespace, internalinterfaces.InformerOptions{ResyncPeriod: resyncPeriod, Indexers: cache.Indexers{cache.NamespaceIndex: cache.MetaNamespaceIndexFunc}, InformerName: f.factory.InformerName(), TweakListOptions: f.tweakListOptions})
 }
 
 func (f *sourceResolverInformer) Informer() cache.SharedIndexInformer {
-	return f.factory.InformerFor(&apisbuildv1alpha1.SourceResolver{}, f.defaultInformer)
+	return f.TypedInformer()
+}
+
+func (f *sourceResolverInformer) TypedInformer() SourceResolverIndexInformer {
+	return cache.NewTypedSharedIndexInformer[*apisbuildv1alpha1.SourceResolver](f.factory.InformerFor(&apisbuildv1alpha1.SourceResolver{}, f.defaultInformer))
 }
 
 func (f *sourceResolverInformer) Lister() buildv1alpha1.SourceResolverLister {
 	return buildv1alpha1.NewSourceResolverLister(f.Informer().GetIndexer())
+}
+
+// ToTypedSourceResolverInformer converts an untyped informer into a TypedSourceResolverInformer.
+//
+// WARNING: this conversion is only safe if the informer handles objects of type
+// *SourceResolver. If that is not the case, calling type-safe methods of the returned
+// TypedSourceResolverInformer leads to runtime panics. A safer alternative is to pass
+// around a TypedSourceResolverInformer instances that was obtained from a
+// SharedInformerFactory.
+func ToTypedSourceResolverInformer(informer SourceResolverInformer) TypedSourceResolverInformer {
+	if informer, ok := informer.(TypedSourceResolverInformer); ok {
+		return informer
+	}
+	return &sourceResolverTypedInformerAdapter{informer}
+}
+
+type sourceResolverTypedInformerAdapter struct {
+	SourceResolverInformer
+}
+
+func (a *sourceResolverTypedInformerAdapter) TypedInformer() SourceResolverIndexInformer {
+	return cache.NewTypedSharedIndexInformer[*apisbuildv1alpha1.SourceResolver](a.Informer())
+}
+
+// ToSourceResolverIndexInformer converts an untyped informer into a SourceResolverIndexInformer.
+//
+// WARNING: this conversion is only safe if the informer handles objects of type
+// *SourceResolver. If that is not the case, calling type-safe methods of the returned
+// SourceResolverIndexInformer leads to runtime panics. A safer alternative is to pass
+// around a SourceResolverIndexInformer instances that was obtained from a
+// SharedInformerFactory.
+func ToSourceResolverIndexInformer(informer cache.SharedIndexInformer) SourceResolverIndexInformer {
+	if informer, ok := informer.(SourceResolverIndexInformer); ok {
+		return informer
+	}
+	return cache.NewTypedSharedIndexInformer[*apisbuildv1alpha1.SourceResolver](informer)
 }

@@ -28,16 +28,45 @@ import (
 	buildv1alpha2 "github.com/pivotal/kpack/pkg/client/listers/build/v1alpha2"
 	v1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	runtime "k8s.io/apimachinery/pkg/runtime"
+	schema "k8s.io/apimachinery/pkg/runtime/schema"
 	watch "k8s.io/apimachinery/pkg/watch"
 	cache "k8s.io/client-go/tools/cache"
 )
 
 // BuilderInformer provides access to a shared informer and lister for
-// Builders.
+// Builders. Prefer using the type-safe variant (see [TypedBuilderInformer]).
 type BuilderInformer interface {
 	Informer() cache.SharedIndexInformer
 	Lister() buildv1alpha2.BuilderLister
 }
+
+// TypedBuilderInformer provides access to a shared informer and lister for
+// Builders, including the type-safe TypedInformer variant.
+// It is a superset of BuilderInformer.
+type TypedBuilderInformer interface {
+	Informer() cache.SharedIndexInformer
+	TypedInformer() BuilderIndexInformer
+	Lister() buildv1alpha2.BuilderLister
+}
+
+// BuilderIndexInformer is a wrapper around the underlying [cache.SharedIndexInformer]
+// with type-safe variants of several methods.
+type BuilderIndexInformer cache.TypedSharedIndexInformer[*apisbuildv1alpha2.Builder]
+
+// BuilderHandlerFuncs is a specialization of [cache.TypedResourceEventHandlerFuncs] for Builder.
+type BuilderHandlerFuncs = cache.TypedResourceEventHandlerFuncs[*apisbuildv1alpha2.Builder]
+
+// BuilderDetailedHandlerFuncs is a specialization of [cache.TypedResourceEventHandlerDetailedFuncs] for Builder.
+type BuilderDetailedHandlerFuncs = cache.TypedResourceEventHandlerDetailedFuncs[*apisbuildv1alpha2.Builder]
+
+// BuilderFilteringHandler is a specialization of [cache.TypedFilteringResourceEventHandler] for Builder.
+type BuilderFilteringHandler = cache.TypedFilteringResourceEventHandler[*apisbuildv1alpha2.Builder]
+
+// BuilderIndexers is a specialization of [cache.TypedIndexers] for Builder.
+type BuilderIndexers = cache.TypedIndexers[*apisbuildv1alpha2.Builder]
+
+// DeletedBuilder is a specialization of [cache.DeletedObject] for Builder.
+type DeletedBuilder = cache.DeletedObject[*apisbuildv1alpha2.Builder]
 
 type builderInformer struct {
 	factory          internalinterfaces.SharedInformerFactory
@@ -48,55 +77,132 @@ type builderInformer struct {
 // NewBuilderInformer constructs a new informer for Builder type.
 // Always prefer using an informer factory to get a shared informer instead of getting an independent
 // one. This reduces memory footprint and number of connections to the server.
+// If you really need an independent one, prefer using the type-safe variant (see [NewTypedBuilderInformer]).
 func NewBuilderInformer(client versioned.Interface, namespace string, resyncPeriod time.Duration, indexers cache.Indexers) cache.SharedIndexInformer {
-	return NewFilteredBuilderInformer(client, namespace, resyncPeriod, indexers, nil)
+	return NewBuilderInformerWithOptions(client, namespace, internalinterfaces.InformerOptions{ResyncPeriod: resyncPeriod, Indexers: indexers})
+}
+
+// NewTypedBuilderInformer constructs a new informer for Builder type.
+// Always prefer using an informer factory to get a shared informer instead of getting an independent
+// one. This reduces memory footprint and number of connections to the server.
+func NewTypedBuilderInformer(client versioned.Interface, namespace string, resyncPeriod time.Duration, indexers BuilderIndexers) BuilderIndexInformer {
+	return NewTypedBuilderInformerWithOptions(client, namespace, internalinterfaces.InformerOptions{ResyncPeriod: resyncPeriod, Indexers: cache.TypedIndexersToIndexers(indexers)})
 }
 
 // NewFilteredBuilderInformer constructs a new informer for Builder type.
 // Always prefer using an informer factory to get a shared informer instead of getting an independent
 // one. This reduces memory footprint and number of connections to the server.
+// If you really need an independent one, prefer using the type-safe variant (see [NewTypedFilteredBuilderInformer]).
 func NewFilteredBuilderInformer(client versioned.Interface, namespace string, resyncPeriod time.Duration, indexers cache.Indexers, tweakListOptions internalinterfaces.TweakListOptionsFunc) cache.SharedIndexInformer {
-	return cache.NewSharedIndexInformer(
-		&cache.ListWatch{
-			ListFunc: func(options v1.ListOptions) (runtime.Object, error) {
+	return NewTypedBuilderInformerWithOptions(client, namespace, internalinterfaces.InformerOptions{ResyncPeriod: resyncPeriod, Indexers: indexers, TweakListOptions: tweakListOptions})
+}
+
+// NewTypedFilteredBuilderInformer constructs a new informer for Builder type.
+// Always prefer using an informer factory to get a shared informer instead of getting an independent
+// one. This reduces memory footprint and number of connections to the server.
+func NewTypedFilteredBuilderInformer(client versioned.Interface, namespace string, resyncPeriod time.Duration, indexers BuilderIndexers, tweakListOptions internalinterfaces.TweakListOptionsFunc) BuilderIndexInformer {
+	return NewTypedBuilderInformerWithOptions(client, namespace, internalinterfaces.InformerOptions{ResyncPeriod: resyncPeriod, Indexers: cache.TypedIndexersToIndexers(indexers), TweakListOptions: tweakListOptions})
+}
+
+// NewBuilderInformerWithOptions constructs a new informer for Builder type with additional options.
+// Always prefer using an informer factory to get a shared informer instead of getting an independent
+// one. This reduces memory footprint and number of connections to the server.
+// If you really need an independent one, prefer using the type-safe variant (see [NewTypedBuilderInformerWithOptions]).
+func NewBuilderInformerWithOptions(client versioned.Interface, namespace string, options internalinterfaces.InformerOptions) cache.SharedIndexInformer {
+	return NewTypedBuilderInformerWithOptions(client, namespace, options)
+}
+
+// NewTypedBuilderInformerWithOptions constructs a new informer for Builder type with additional options.
+// Always prefer using an informer factory to get a shared informer instead of getting an independent
+// one. This reduces memory footprint and number of connections to the server.
+func NewTypedBuilderInformerWithOptions(client versioned.Interface, namespace string, options internalinterfaces.InformerOptions) BuilderIndexInformer {
+	gvr := schema.GroupVersionResource{Group: "kpack.io", Version: "v1alpha2", Resource: "builders"}
+	identifier := options.InformerName.WithResource(gvr)
+	tweakListOptions := options.TweakListOptions
+	return cache.NewTypedSharedIndexInformer[*apisbuildv1alpha2.Builder](cache.NewSharedIndexInformerWithOptions(
+		cache.ToListWatcherWithWatchListSemantics(&cache.ListWatch{
+			ListFunc: func(opts v1.ListOptions) (runtime.Object, error) {
 				if tweakListOptions != nil {
-					tweakListOptions(&options)
+					tweakListOptions(&opts)
 				}
-				return client.KpackV1alpha2().Builders(namespace).List(context.Background(), options)
+				return client.KpackV1alpha2().Builders(namespace).List(context.Background(), opts)
 			},
-			WatchFunc: func(options v1.ListOptions) (watch.Interface, error) {
+			WatchFunc: func(opts v1.ListOptions) (watch.Interface, error) {
 				if tweakListOptions != nil {
-					tweakListOptions(&options)
+					tweakListOptions(&opts)
 				}
-				return client.KpackV1alpha2().Builders(namespace).Watch(context.Background(), options)
+				return client.KpackV1alpha2().Builders(namespace).Watch(context.Background(), opts)
 			},
-			ListWithContextFunc: func(ctx context.Context, options v1.ListOptions) (runtime.Object, error) {
+			ListWithContextFunc: func(ctx context.Context, opts v1.ListOptions) (runtime.Object, error) {
 				if tweakListOptions != nil {
-					tweakListOptions(&options)
+					tweakListOptions(&opts)
 				}
-				return client.KpackV1alpha2().Builders(namespace).List(ctx, options)
+				return client.KpackV1alpha2().Builders(namespace).List(ctx, opts)
 			},
-			WatchFuncWithContext: func(ctx context.Context, options v1.ListOptions) (watch.Interface, error) {
+			WatchFuncWithContext: func(ctx context.Context, opts v1.ListOptions) (watch.Interface, error) {
 				if tweakListOptions != nil {
-					tweakListOptions(&options)
+					tweakListOptions(&opts)
 				}
-				return client.KpackV1alpha2().Builders(namespace).Watch(ctx, options)
+				return client.KpackV1alpha2().Builders(namespace).Watch(ctx, opts)
 			},
-		},
+		}, client),
 		&apisbuildv1alpha2.Builder{},
-		resyncPeriod,
-		indexers,
-	)
+		cache.SharedIndexInformerOptions{
+			ResyncPeriod: options.ResyncPeriod,
+			Indexers:     options.Indexers,
+			Identifier:   identifier,
+		},
+	))
 }
 
 func (f *builderInformer) defaultInformer(client versioned.Interface, resyncPeriod time.Duration) cache.SharedIndexInformer {
-	return NewFilteredBuilderInformer(client, f.namespace, resyncPeriod, cache.Indexers{cache.NamespaceIndex: cache.MetaNamespaceIndexFunc}, f.tweakListOptions)
+	return NewTypedBuilderInformerWithOptions(client, f.namespace, internalinterfaces.InformerOptions{ResyncPeriod: resyncPeriod, Indexers: cache.Indexers{cache.NamespaceIndex: cache.MetaNamespaceIndexFunc}, InformerName: f.factory.InformerName(), TweakListOptions: f.tweakListOptions})
 }
 
 func (f *builderInformer) Informer() cache.SharedIndexInformer {
-	return f.factory.InformerFor(&apisbuildv1alpha2.Builder{}, f.defaultInformer)
+	return f.TypedInformer()
+}
+
+func (f *builderInformer) TypedInformer() BuilderIndexInformer {
+	return cache.NewTypedSharedIndexInformer[*apisbuildv1alpha2.Builder](f.factory.InformerFor(&apisbuildv1alpha2.Builder{}, f.defaultInformer))
 }
 
 func (f *builderInformer) Lister() buildv1alpha2.BuilderLister {
 	return buildv1alpha2.NewBuilderLister(f.Informer().GetIndexer())
+}
+
+// ToTypedBuilderInformer converts an untyped informer into a TypedBuilderInformer.
+//
+// WARNING: this conversion is only safe if the informer handles objects of type
+// *Builder. If that is not the case, calling type-safe methods of the returned
+// TypedBuilderInformer leads to runtime panics. A safer alternative is to pass
+// around a TypedBuilderInformer instances that was obtained from a
+// SharedInformerFactory.
+func ToTypedBuilderInformer(informer BuilderInformer) TypedBuilderInformer {
+	if informer, ok := informer.(TypedBuilderInformer); ok {
+		return informer
+	}
+	return &builderTypedInformerAdapter{informer}
+}
+
+type builderTypedInformerAdapter struct {
+	BuilderInformer
+}
+
+func (a *builderTypedInformerAdapter) TypedInformer() BuilderIndexInformer {
+	return cache.NewTypedSharedIndexInformer[*apisbuildv1alpha2.Builder](a.Informer())
+}
+
+// ToBuilderIndexInformer converts an untyped informer into a BuilderIndexInformer.
+//
+// WARNING: this conversion is only safe if the informer handles objects of type
+// *Builder. If that is not the case, calling type-safe methods of the returned
+// BuilderIndexInformer leads to runtime panics. A safer alternative is to pass
+// around a BuilderIndexInformer instances that was obtained from a
+// SharedInformerFactory.
+func ToBuilderIndexInformer(informer cache.SharedIndexInformer) BuilderIndexInformer {
+	if informer, ok := informer.(BuilderIndexInformer); ok {
+		return informer
+	}
+	return cache.NewTypedSharedIndexInformer[*apisbuildv1alpha2.Builder](informer)
 }

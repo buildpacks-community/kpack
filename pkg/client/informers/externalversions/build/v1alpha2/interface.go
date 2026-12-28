@@ -25,25 +25,25 @@ import (
 // Interface provides access to all the informers in this group version.
 type Interface interface {
 	// Builds returns a BuildInformer.
-	Builds() BuildInformer
+	Builds() TypedBuildInformer
 	// Builders returns a BuilderInformer.
-	Builders() BuilderInformer
+	Builders() TypedBuilderInformer
 	// Buildpacks returns a BuildpackInformer.
-	Buildpacks() BuildpackInformer
+	Buildpacks() TypedBuildpackInformer
 	// ClusterBuilders returns a ClusterBuilderInformer.
-	ClusterBuilders() ClusterBuilderInformer
+	ClusterBuilders() TypedClusterBuilderInformer
 	// ClusterBuildpacks returns a ClusterBuildpackInformer.
-	ClusterBuildpacks() ClusterBuildpackInformer
+	ClusterBuildpacks() TypedClusterBuildpackInformer
 	// ClusterLifecycles returns a ClusterLifecycleInformer.
-	ClusterLifecycles() ClusterLifecycleInformer
+	ClusterLifecycles() TypedClusterLifecycleInformer
 	// ClusterStacks returns a ClusterStackInformer.
-	ClusterStacks() ClusterStackInformer
+	ClusterStacks() TypedClusterStackInformer
 	// ClusterStores returns a ClusterStoreInformer.
-	ClusterStores() ClusterStoreInformer
+	ClusterStores() TypedClusterStoreInformer
 	// Images returns a ImageInformer.
-	Images() ImageInformer
+	Images() TypedImageInformer
 	// SourceResolvers returns a SourceResolverInformer.
-	SourceResolvers() SourceResolverInformer
+	SourceResolvers() TypedSourceResolverInformer
 }
 
 type version struct {
@@ -57,52 +57,52 @@ func New(f internalinterfaces.SharedInformerFactory, namespace string, tweakList
 	return &version{factory: f, namespace: namespace, tweakListOptions: tweakListOptions}
 }
 
-// Builds returns a BuildInformer.
-func (v *version) Builds() BuildInformer {
+// Builds returns a TypedBuildInformer.
+func (v *version) Builds() TypedBuildInformer {
 	return &buildInformer{factory: v.factory, namespace: v.namespace, tweakListOptions: v.tweakListOptions}
 }
 
-// Builders returns a BuilderInformer.
-func (v *version) Builders() BuilderInformer {
+// Builders returns a TypedBuilderInformer.
+func (v *version) Builders() TypedBuilderInformer {
 	return &builderInformer{factory: v.factory, namespace: v.namespace, tweakListOptions: v.tweakListOptions}
 }
 
-// Buildpacks returns a BuildpackInformer.
-func (v *version) Buildpacks() BuildpackInformer {
+// Buildpacks returns a TypedBuildpackInformer.
+func (v *version) Buildpacks() TypedBuildpackInformer {
 	return &buildpackInformer{factory: v.factory, namespace: v.namespace, tweakListOptions: v.tweakListOptions}
 }
 
-// ClusterBuilders returns a ClusterBuilderInformer.
-func (v *version) ClusterBuilders() ClusterBuilderInformer {
+// ClusterBuilders returns a TypedClusterBuilderInformer.
+func (v *version) ClusterBuilders() TypedClusterBuilderInformer {
 	return &clusterBuilderInformer{factory: v.factory, tweakListOptions: v.tweakListOptions}
 }
 
-// ClusterBuildpacks returns a ClusterBuildpackInformer.
-func (v *version) ClusterBuildpacks() ClusterBuildpackInformer {
+// ClusterBuildpacks returns a TypedClusterBuildpackInformer.
+func (v *version) ClusterBuildpacks() TypedClusterBuildpackInformer {
 	return &clusterBuildpackInformer{factory: v.factory, tweakListOptions: v.tweakListOptions}
 }
 
-// ClusterLifecycles returns a ClusterLifecycleInformer.
-func (v *version) ClusterLifecycles() ClusterLifecycleInformer {
+// ClusterLifecycles returns a TypedClusterLifecycleInformer.
+func (v *version) ClusterLifecycles() TypedClusterLifecycleInformer {
 	return &clusterLifecycleInformer{factory: v.factory, tweakListOptions: v.tweakListOptions}
 }
 
-// ClusterStacks returns a ClusterStackInformer.
-func (v *version) ClusterStacks() ClusterStackInformer {
+// ClusterStacks returns a TypedClusterStackInformer.
+func (v *version) ClusterStacks() TypedClusterStackInformer {
 	return &clusterStackInformer{factory: v.factory, tweakListOptions: v.tweakListOptions}
 }
 
-// ClusterStores returns a ClusterStoreInformer.
-func (v *version) ClusterStores() ClusterStoreInformer {
+// ClusterStores returns a TypedClusterStoreInformer.
+func (v *version) ClusterStores() TypedClusterStoreInformer {
 	return &clusterStoreInformer{factory: v.factory, tweakListOptions: v.tweakListOptions}
 }
 
-// Images returns a ImageInformer.
-func (v *version) Images() ImageInformer {
+// Images returns a TypedImageInformer.
+func (v *version) Images() TypedImageInformer {
 	return &imageInformer{factory: v.factory, namespace: v.namespace, tweakListOptions: v.tweakListOptions}
 }
 
-// SourceResolvers returns a SourceResolverInformer.
-func (v *version) SourceResolvers() SourceResolverInformer {
+// SourceResolvers returns a TypedSourceResolverInformer.
+func (v *version) SourceResolvers() TypedSourceResolverInformer {
 	return &sourceResolverInformer{factory: v.factory, namespace: v.namespace, tweakListOptions: v.tweakListOptions}
 }
