@@ -5,7 +5,7 @@ import (
 	"context"
 
 	"github.com/secure-systems-lab/go-securesystemslib/dsse"
-	"github.com/sigstore/cosign/v2/pkg/cosign"
+	"github.com/sigstore/cosign/v3/pkg/cosign"
 	"github.com/sigstore/sigstore/pkg/signature"
 )
 
@@ -19,7 +19,7 @@ type cosignSigner struct {
 // NewCosignSigner loads a cosign private key into a dsse signer. The main difference between this signer and the one
 // provided by sigstore's dsse.WrappedSigner is that this signer doesn't compute the PAE when signing
 func NewCosignSigner(key, pass []byte, id string) (*cosignSigner, error) {
-	sv, err := cosign.LoadPrivateKey(key, pass)
+	sv, err := cosign.LoadPrivateKey(key, pass, nil)
 	if err != nil {
 		return nil, err
 	}

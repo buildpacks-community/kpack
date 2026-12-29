@@ -23,11 +23,11 @@ import (
 	"github.com/google/go-containerregistry/pkg/v1/random"
 	"github.com/google/go-containerregistry/pkg/v1/remote"
 	"github.com/sclevine/spec"
-	"github.com/sigstore/cosign/v2/cmd/cosign/cli/download"
-	"github.com/sigstore/cosign/v2/cmd/cosign/cli/options"
-	"github.com/sigstore/cosign/v2/cmd/cosign/cli/sign"
-	sigstoreCosign "github.com/sigstore/cosign/v2/pkg/cosign"
-	ociremote "github.com/sigstore/cosign/v2/pkg/oci/remote"
+	"github.com/sigstore/cosign/v3/cmd/cosign/cli/download"
+	"github.com/sigstore/cosign/v3/cmd/cosign/cli/options"
+	"github.com/sigstore/cosign/v3/cmd/cosign/cli/sign"
+	sigstoreCosign "github.com/sigstore/cosign/v3/pkg/cosign"
+	ociremote "github.com/sigstore/cosign/v3/pkg/oci/remote"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
@@ -39,9 +39,8 @@ import (
 	"github.com/pivotal/kpack/pkg/secret"
 )
 
-var fetchSignatureFunc = func(_ name.Reference, options ...ociremote.Option) (name.Tag, error) {
-	tag, _ := name.NewTag("test", nil)
-	return tag, nil
+var fetchSignatureFunc = func(_ name.Digest, _ string, options ...ociremote.Option) (*v1.IndexManifest, error) {
+	return &v1.IndexManifest{}, nil
 }
 
 func TestImageSigner(t *testing.T) {
@@ -111,7 +110,7 @@ func testImageSigner(t *testing.T, when spec.G, it spec.S) {
 				password2Count := 0
 
 				cliSignCmd := func(
-					ro *options.RootOptions, ko options.KeyOpts, signOpts options.SignOptions, imgs []string,
+					ctx context.Context, ro *options.RootOptions, ko options.KeyOpts, signOpts options.SignOptions, imgs []string,
 				) error {
 					t.Helper()
 					expectedImageNameWithDigest := expectedImageName + "@" + imageDigest
@@ -139,6 +138,7 @@ func testImageSigner(t *testing.T, when spec.G, it spec.S) {
 					assert.Empty(t, signOpts.AnnotationOptions.Annotations)
 					cliSignCmdCallCount++
 					return sign.SignCmd(
+						ctx,
 						ro,
 						ko,
 						signOpts,
@@ -159,7 +159,7 @@ func testImageSigner(t *testing.T, when spec.G, it spec.S) {
 				err = cosigntesting.Verify(t, publicKey2, expectedImageName, nil)
 				assert.Nil(t, err)
 
-				err = download.SignatureCmd(context.Background(), options.RegistryOptions{}, expectedImageName)
+				err = download.SignatureCmd(context.Background(), options.RegistryOptions{}, expectedImageName, io.Discard)
 				assert.Nil(t, err)
 			})
 
@@ -174,7 +174,7 @@ func testImageSigner(t *testing.T, when spec.G, it spec.S) {
 
 				cliSignCmdCallCount := 0
 				cliSignCmd := func(
-					ro *options.RootOptions, ko options.KeyOpts, signOpts options.SignOptions, imgs []string,
+					ctx context.Context, ro *options.RootOptions, ko options.KeyOpts, signOpts options.SignOptions, imgs []string,
 				) error {
 					t.Helper()
 					expectedImageNameWithDigest := expectedImageName + "@" + imageDigest
@@ -184,6 +184,7 @@ func testImageSigner(t *testing.T, when spec.G, it spec.S) {
 					assert.Equal(t, []string{"annotationKey1=value1"}, signOpts.AnnotationOptions.Annotations)
 					cliSignCmdCallCount++
 					return sign.SignCmd(
+						ctx,
 						ro,
 						ko,
 						signOpts,
@@ -215,17 +216,18 @@ func testImageSigner(t *testing.T, when spec.G, it spec.S) {
 				err = cosigntesting.Verify(t, publicKey2, expectedImageName, nil)
 				assert.Nil(t, err)
 
-				err = download.SignatureCmd(context.Background(), options.RegistryOptions{}, expectedImageName)
+				err = download.SignatureCmd(context.Background(), options.RegistryOptions{}, expectedImageName, io.Discard)
 				assert.Nil(t, err)
 			})
 			it("errors early when signing fails", func() {
 				cliSignCmdCallCount := 0
 
 				cliSignCmd := func(
-					ro *options.RootOptions, ko options.KeyOpts, signOpts options.SignOptions, imgs []string,
+					ctx context.Context, ro *options.RootOptions, ko options.KeyOpts, signOpts options.SignOptions, imgs []string,
 				) error {
 					cliSignCmdCallCount++
 					return sign.SignCmd(
+						ctx,
 						ro,
 						ko,
 						signOpts,
@@ -235,7 +237,7 @@ func testImageSigner(t *testing.T, when spec.G, it spec.S) {
 
 				emptyKey := filepath.Join(secretLocation, "secret-name-0")
 				os.Mkdir(filepath.Join(secretLocation, "secret-name-0"), 0700)
-				expectedErrorMessage := fmt.Sprintf("unable to sign image with %s/cosign.key: getting signer: reading key: open %s/cosign.key: no such file or directory", emptyKey, emptyKey)
+				expectedErrorMessage := fmt.Sprintf("unable to sign image with %s/cosign.key: signing digest: getting keypair and token: getting signer: reading key: open %s/cosign.key: no such file or directory", emptyKey, emptyKey)
 
 				signer := NewImageSigner(cliSignCmd, fetchSignatureFunc)
 				err := signer.Sign(ro, report, secretLocation, nil, nil, nil)
@@ -248,10 +250,11 @@ func testImageSigner(t *testing.T, when spec.G, it spec.S) {
 				cliSignCmdCallCount := 0
 
 				cliSignCmd := func(
-					ro *options.RootOptions, ko options.KeyOpts, signOpts options.SignOptions, imgs []string,
+					ctx context.Context, ro *options.RootOptions, ko options.KeyOpts, signOpts options.SignOptions, imgs []string,
 				) error {
 					cliSignCmdCallCount++
 					return sign.SignCmd(
+						ctx,
 						ro,
 						ko,
 						signOpts,
@@ -261,7 +264,7 @@ func testImageSigner(t *testing.T, when spec.G, it spec.S) {
 
 				emptyKey := filepath.Join(secretLocation, "secret-name-3")
 				os.Mkdir(filepath.Join(secretLocation, "secret-name-3"), 0700)
-				expectedErrorMessage := fmt.Sprintf("unable to sign image with %s/cosign.key: getting signer: reading key: open %s/cosign.key: no such file or directory", emptyKey, emptyKey)
+				expectedErrorMessage := fmt.Sprintf("unable to sign image with %s/cosign.key: signing digest: getting keypair and token: getting signer: reading key: open %s/cosign.key: no such file or directory", emptyKey, emptyKey)
 
 				signer := NewImageSigner(cliSignCmd, fetchSignatureFunc)
 				err := signer.Sign(ro, report, secretLocation, nil, nil, nil)
@@ -279,7 +282,7 @@ func testImageSigner(t *testing.T, when spec.G, it spec.S) {
 
 				assert.Empty(t, len(os.Getenv(CosignRepositoryEnv)))
 				cliSignCmd := func(
-					ro *options.RootOptions, ko options.KeyOpts, signOpts options.SignOptions, imgs []string,
+					ctx context.Context, ro *options.RootOptions, ko options.KeyOpts, signOpts options.SignOptions, imgs []string,
 				) error {
 					t.Helper()
 					if strings.Contains(ko.KeyRef, "secret-name-2") {
@@ -290,6 +293,7 @@ func testImageSigner(t *testing.T, when spec.G, it spec.S) {
 
 					cliSignCmdCallCount++
 					return sign.SignCmd(
+						ctx,
 						ro,
 						ko,
 						signOpts,
@@ -312,7 +316,7 @@ func testImageSigner(t *testing.T, when spec.G, it spec.S) {
 				assert.Nil(t, err)
 				err = cosigntesting.Verify(t, publicKey2, expectedImageName, nil)
 				assert.Error(t, err)
-				err = download.SignatureCmd(context.Background(), options.RegistryOptions{}, expectedImageName)
+				err = download.SignatureCmd(context.Background(), options.RegistryOptions{}, expectedImageName, io.Discard)
 				assert.Nil(t, err)
 
 				// Required to set COSIGN_REPOSITORY env variable to validate signature
@@ -330,7 +334,7 @@ func testImageSigner(t *testing.T, when spec.G, it spec.S) {
 
 				assertUnset(t, CosignDockerMediaTypesEnv)
 				cliSignCmd := func(
-					ro *options.RootOptions, ko options.KeyOpts, signOpts options.SignOptions, imgs []string,
+					ctx context.Context, ro *options.RootOptions, ko options.KeyOpts, signOpts options.SignOptions, imgs []string,
 				) error {
 					t.Helper()
 					if strings.Contains(ko.KeyRef, "secret-name-1") {
@@ -361,7 +365,7 @@ func testImageSigner(t *testing.T, when spec.G, it spec.S) {
 				assertUnset(t, CosignDockerMediaTypesEnv)
 				assertUnset(t, CosignRepositoryEnv)
 				cliSignCmd := func(
-					ro *options.RootOptions, ko options.KeyOpts, signOpts options.SignOptions, imgs []string,
+					ctx context.Context, ro *options.RootOptions, ko options.KeyOpts, signOpts options.SignOptions, imgs []string,
 				) error {
 					t.Helper()
 					assert.Equal(t, "1", os.Getenv(CosignDockerMediaTypesEnv))
@@ -397,7 +401,7 @@ func testImageSigner(t *testing.T, when spec.G, it spec.S) {
 
 				cliSignCmdCallCount := 0
 				cliSignCmd := func(
-					ro *options.RootOptions, ko options.KeyOpts, signOpts options.SignOptions, imgs []string,
+					ctx context.Context, ro *options.RootOptions, ko options.KeyOpts, signOpts options.SignOptions, imgs []string,
 				) error {
 					t.Helper()
 					cliSignCmdCallCount++
@@ -416,7 +420,7 @@ func testImageSigner(t *testing.T, when spec.G, it spec.S) {
 
 				cliSignCmdCallCount := 0
 				cliSignCmd := func(
-					ro *options.RootOptions, ko options.KeyOpts, signOpts options.SignOptions, imgs []string,
+					ctx context.Context, ro *options.RootOptions, ko options.KeyOpts, signOpts options.SignOptions, imgs []string,
 				) error {
 					cliSignCmdCallCount++
 					return nil
@@ -434,7 +438,7 @@ func testImageSigner(t *testing.T, when spec.G, it spec.S) {
 
 				cliSignCmdCallCount := 0
 				cliSignCmd := func(
-					ro *options.RootOptions, ko options.KeyOpts, signOpts options.SignOptions, imgs []string,
+					ctx context.Context, ro *options.RootOptions, ko options.KeyOpts, signOpts options.SignOptions, imgs []string,
 				) error {
 					cliSignCmdCallCount++
 					return nil
@@ -469,7 +473,7 @@ func testImageSigner(t *testing.T, when spec.G, it spec.S) {
 			// Verify+download should fail at first
 			err := cosigntesting.Verify(t, pubKeyPath, imgName, nil)
 			assert.Error(t, err)
-			err = download.SignatureCmd(ctx, options.RegistryOptions{}, imgName)
+			err = download.SignatureCmd(ctx, options.RegistryOptions{}, imgName, io.Discard)
 			assert.Error(t, err)
 
 			// Sign
@@ -478,12 +482,14 @@ func testImageSigner(t *testing.T, when spec.G, it spec.S) {
 			}
 			ko := options.KeyOpts{KeyRef: privKeyPath, PassFunc: passFunc}
 			signOptions := options.SignOptions{
-				Registry:   options.RegistryOptions{},
-				Upload:     true,
-				Recursive:  false,
-				TlogUpload: false,
+				Registry:        options.RegistryOptions{},
+				Upload:          true,
+				Recursive:       false,
+				TlogUpload:      false,
+				NewBundleFormat: true,
 			}
 			err = sign.SignCmd(
+				ctx,
 				ro,
 				ko,
 				signOptions,
@@ -494,7 +500,7 @@ func testImageSigner(t *testing.T, when spec.G, it spec.S) {
 			// Verify+download should pass
 			err = cosigntesting.Verify(t, pubKeyPath, imgName, nil)
 			assert.Nil(t, err)
-			err = download.SignatureCmd(ctx, options.RegistryOptions{}, imgName)
+			err = download.SignatureCmd(ctx, options.RegistryOptions{}, imgName, io.Discard)
 			assert.Nil(t, err)
 		})
 	})
@@ -517,17 +523,19 @@ func testImageSigner(t *testing.T, when spec.G, it spec.S) {
 			defer cleanup()
 
 			fakeImageSigner := &ImageSigner{
-				signFunc: func(rootOptions *options.RootOptions, opts options.KeyOpts, signOptions options.SignOptions, i []string) error {
+				signFunc: func(ctx context.Context, rootOptions *options.RootOptions, opts options.KeyOpts, signOptions options.SignOptions, i []string) error {
 					t.Helper()
 
 					signCallCount++
 					return nil
 				},
-				fetchSignatureFunc: func(reference name.Reference, option ...ociremote.Option) (name.Tag, error) {
+				fetchSignatureFunc: func(d name.Digest, artifactType string, option ...ociremote.Option) (*v1.IndexManifest, error) {
 					t.Helper()
 
 					fetchSignatureCallCount++
-					return name.NewTag(fakeImageSignatureTag)
+					return &v1.IndexManifest{
+						Manifests: []v1.Descriptor{{Digest: digest}},
+					}, nil
 				},
 			}
 
@@ -580,7 +588,7 @@ func testImageSigner(t *testing.T, when spec.G, it spec.S) {
 			defer cleanup()
 
 			fakeImageSigner := &ImageSigner{
-				signFunc: func(rootOptions *options.RootOptions, opts options.KeyOpts, signOptions options.SignOptions, i []string) error {
+				signFunc: func(ctx context.Context, rootOptions *options.RootOptions, opts options.KeyOpts, signOptions options.SignOptions, i []string) error {
 					t.Helper()
 
 					value, found := os.LookupEnv(CosignRepositoryEnv)
@@ -596,11 +604,13 @@ func testImageSigner(t *testing.T, when spec.G, it spec.S) {
 					signCallCount++
 					return nil
 				},
-				fetchSignatureFunc: func(reference name.Reference, option ...ociremote.Option) (name.Tag, error) {
+				fetchSignatureFunc: func(d name.Digest, artifactType string, option ...ociremote.Option) (*v1.IndexManifest, error) {
 					t.Helper()
 
 					fetchSignatureCallCount++
-					return name.NewTag(fakeImageSignatureTag)
+					return &v1.IndexManifest{
+						Manifests: []v1.Descriptor{{Digest: digest}},
+					}, nil
 				},
 			}
 

@@ -195,7 +195,7 @@ func testRegistrySourceFetcher(t *testing.T, when spec.G, it spec.S) {
   [source.metadata]
     image = "registry.example/some-image"
   [source.version]
-    digest = "sha256:0a2b3075a370ed209cc262ca189b56f0e09fee17dc69ab99a479f07168818374"
+    digest = "sha256:4525eebe57b5dea83eab6b42577dd74c0f71573dfeacb3dc35debdc658feb22d"
 `
 		require.Equal(t, expectedFile, string(contents))
 	})

@@ -1,0 +1,114 @@
+name: Test PR
+
+on:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      build_type:
+        description: 'Build tool to use for kpack images'
+        type: choice
+        default: ko
+        options:
+          - ko
+          - pack
+
+permissions:
+  contents: read
+
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        fetch-depth: 0
+    - name: Set up Go
+      uses: actions/setup-go@v5
+      with:
+        go-version-file: 'go.mod'
+    - name: Run tests
+      run: make unit-ci
+    - name: Report coverage
+      uses: codecov/codecov-action@v4.5.0
+
+  e2e:
+    runs-on: ubuntu-latest
+    env:
+      BUILD_TYPE: ${{ inputs.build_type || 'ko' }}
+    steps:
+    - name: Checkout
+      uses: actions/checkout@v4
+
+    - name: Set up Go
+      uses: actions/setup-go@v5
+      with:
+        go-version-file: 'go.mod'
+
+    - name: Setup carvel
+      uses: carvel-dev/setup-action@v2
+      with:
+        token: ${{ github.token }}
+        only: ytt, kapp, kbld
+
+    - name: Setup ko
+      if: env.BUILD_TYPE == 'ko'
+      uses: ko-build/setup-ko@v0.6
+
+    - name: Setup pack
+      if: env.BUILD_TYPE == 'pack'
+      uses: buildpacks/github-actions/setup-pack@v5.12.5
+
+    - name: Setup kind
+      uses: helm/kind-action@v1.15.2
+      with:
+        install_only: true
+
+    - name: Configure /etc/hosts
+      run: echo "127.0.0.1 registry.localhost" | sudo tee -a /etc/hosts
+
+    - name: Configure Docker insecure registry
+      run: |
+        if [ -f /etc/docker/daemon.json ]; then
+          sudo jq '.["insecure-registries"] = ((.["insecure-registries"] // []) + ["registry.localhost:5000"] | unique)' /etc/docker/daemon.json | sudo tee /etc/docker/daemon.json.tmp > /dev/null
+          sudo mv /etc/docker/daemon.json.tmp /etc/docker/daemon.json
+        else
+          echo '{"insecure-registries": ["registry.localhost:5000"]}' | sudo tee /etc/docker/daemon.json > /dev/null
+        fi
+        sudo systemctl restart docker
+
+    - name: Restore pack build layers
+      if: env.BUILD_TYPE == 'pack'
+      id: pack-cache
+      uses: actions/cache/restore@v4
+      with:
+        path: /tmp/pack-cache
+        key: pack-cache-${{ runner.os }}-${{ hashFiles('go.sum') }}
+        restore-keys: |
+          pack-cache-${{ runner.os }}-
+
+    - name: Prepare pack cache dirs
+      if: env.BUILD_TYPE == 'pack'
+      run: |
+        mkdir -p /tmp/pack-cache/{controller,webhook,build-init,build-waiter,rebase,completion}
+        chmod -R 777 /tmp/pack-cache
+
+    - name: Build kpack
+      run: |
+        if [ "${BUILD_TYPE}" = "pack" ]; then
+          PACK_CACHE_DIR=/tmp/pack-cache ./hack/e2e-local.sh build
+        else
+          ./hack/e2e-local.sh build
+        fi
+
+    - name: Save pack build layers
+      if: env.BUILD_TYPE == 'pack' && steps.pack-cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v4
+      with:
+        path: /tmp/pack-cache
+        key: pack-cache-${{ runner.os }}-${{ hashFiles('go.sum') }}
+
+    - name: Deploy kpack
+      run: ./hack/e2e-local.sh deploy --slsa
+
+    - name: Run e2e tests
+      run: ./hack/e2e-local.sh test --slsa

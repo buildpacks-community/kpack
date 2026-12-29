@@ -15,7 +15,7 @@ import (
 
 	"github.com/in-toto/in-toto-golang/in_toto"
 	"github.com/sclevine/spec"
-	"github.com/sigstore/cosign/v2/pkg/cosign"
+	"github.com/sigstore/cosign/v3/pkg/cosign"
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
 	k8serrors "k8s.io/apimachinery/pkg/api/errors"

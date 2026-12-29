@@ -1,5 +1,8 @@
 package main
 
+// Must be imported first so init() runs before k8s.io/client-go/features.
+import _ "github.com/pivotal/kpack/pkg/compat"
+
 import (
 	"context"
 	"log"
