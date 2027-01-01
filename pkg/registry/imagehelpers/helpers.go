@@ -25,9 +25,9 @@ func GetEnv(image v1.Image, key string) (string, error) {
 		return "", err
 	}
 	for _, envVar := range cfg.Config.Env {
-		parts := strings.Split(envVar, "=")
-		if parts[0] == key {
-			return parts[1], nil
+		k, v, ok := strings.Cut(envVar, "=")
+		if ok && k == key {
+			return v, nil
 		}
 	}
 	return "", errors.Errorf("ENV %s not found", key)
