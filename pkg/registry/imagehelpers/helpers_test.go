@@ -5,7 +5,7 @@ import (
 	"time"
 
 	v1 "github.com/google/go-containerregistry/pkg/v1"
-	"github.com/google/go-containerregistry/pkg/v1/random"
+	"github.com/google/go-containerregistry/pkg/v1/mutate"; "github.com/google/go-containerregistry/pkg/v1/random"
 	"github.com/sclevine/spec"
 	"github.com/stretchr/testify/require"
 
@@ -114,4 +114,18 @@ func randomImage(t *testing.T) v1.Image {
 	image, err := random.Image(5, 10)
 	require.NoError(t, err)
 	return image
+}
+
+
+func TestGetEnvWithEqualsInValueAndBareEntry(t *testing.T) {
+	image := randomImage(t)
+	image, err := mutate.Config(image, v1.Config{Env: []string{"BARE", "FOO=a=b=c"}})
+	require.NoError(t, err)
+
+	env, err := imagehelpers.GetEnv(image, "FOO")
+	require.NoError(t, err)
+	require.Equal(t, "a=b=c", env)
+
+	_, err = imagehelpers.GetEnv(image, "BARE")
+	require.Error(t, err)
 }
